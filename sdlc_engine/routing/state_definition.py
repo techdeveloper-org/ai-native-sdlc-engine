@@ -90,7 +90,10 @@ class FlowState(TypedDict, total=False):
     preflight_failed_checks: List[str]  # messages for failed checks
 
     # Encoding scan results
-    encoding_nonascii_files: List[str]  # files with non-ASCII content
+    encoding_nonascii_files: List[str]  # files with non-ASCII content (legacy compatibility)
+    encoding_bom_files: List[str]  # files with UTF-8 BOM headers
+    encoding_non_utf8_files: List[str]  # files with corrupt non-UTF-8 bytes or null bytes
+    encoding_disruptive_files: List[str]  # files with disruptive syntax characters
 
     # Windows path scan results
     windows_path_violating_files: List[str]  # files containing hardcoded Windows backslash paths

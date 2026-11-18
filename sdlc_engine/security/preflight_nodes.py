@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from sdlc_engine.routing.flow_state import FlowState
+from sdlc_engine.security.encoding_scan import scan_project_encodings
 from sdlc_engine.shared.logging.error_logger import ErrorLogger
 from sdlc_engine.shared.logging.step_logger import write_level_log
 
@@ -166,17 +167,18 @@ def node_unicode_fix(state: FlowState) -> dict:
 
 
 def node_encoding_validation(state: FlowState) -> dict:
-    """Validate file encoding standards for Python on Windows.
+    """Validate file encoding standards and token cleanliness across project files.
 
-    On Windows, enforces ASCII-only Python files (cp1252 safe) to avoid
-    encoding issues. Scans project Python files and records any with
-    non-ASCII content.
+    Enforces strict UTF-8 decoding, absence of Byte Order Marks (BOM), zero binary
+    null bytes, and cleanliness of executable syntax tokens per the Elevated v2.1.0
+    Encoding Validation & Strict UTF-8 Integrity Policy. Protects string literals
+    and docstrings with absolute immunity.
 
     Args:
-        state: FlowState
+        state: FlowState containing session and project context.
 
     Returns:
-        Updated state with encoding_check result (only changed fields)
+        dict: Granular state updates for encoding validation results.
     """
     _step_start = time.time()
     session_id = state.get("session_id")
@@ -184,68 +186,47 @@ def node_encoding_validation(state: FlowState) -> dict:
     logger = ErrorLogger(session_id, log_base_dir=log_base_dir) if session_id else None
     updates = {}
     try:
-        if sys.platform != "win32":
-            updates["encoding_check"] = True
-            updates["encoding_check_error"] = None
-            updates["encoding_nonascii_files"] = []
-            logger and logger.log_validation_result(
-                "Level 0 (Pre-Flight Sanity Guard)", "ASCII-only Python files", True, "Not Windows platform"
-            )
-            write_level_log(state, "level-minus1", "encoding-validation", "SKIP", time.time() - _step_start, updates)
-            return updates
-
         project_root = Path(state.get("project_root", "."))
         if not project_root.exists() or not project_root.is_dir():
             _logger.warning("project_root '%s' does not exist, skipping encoding check", project_root)
             updates["encoding_check"] = True
             updates["encoding_check_error"] = None
+            updates["encoding_bom_files"] = []
+            updates["encoding_non_utf8_files"] = []
+            updates["encoding_disruptive_files"] = []
             updates["encoding_nonascii_files"] = []
             write_level_log(state, "level-minus1", "encoding-validation", "SKIP", time.time() - _step_start, updates)
             return updates
 
-        py_files = list(_iter_project_py_files(project_root))
+        scan_result = scan_project_encodings(project_root)
 
-        non_ascii_files = []
+        updates["encoding_check"] = scan_result.encoding_check
+        updates["encoding_check_error"] = scan_result.encoding_check_error
+        updates["encoding_bom_files"] = scan_result.bom_files
+        updates["encoding_non_utf8_files"] = scan_result.non_utf8_files
+        updates["encoding_disruptive_files"] = scan_result.disruptive_files
+        updates["encoding_nonascii_files"] = scan_result.non_utf8_files + scan_result.disruptive_files
 
-        for py_file in py_files:
-            try:
-                content = py_file.read_bytes()
-                content.decode("ascii")
-            except (UnicodeDecodeError, Exception):
-                try:
-                    rel = py_file.resolve().relative_to(project_root.resolve()).as_posix()
-                except (ValueError, RuntimeError):
-                    try:
-                        rel = py_file.relative_to(project_root).as_posix()
-                    except (ValueError, RuntimeError):
-                        rel = py_file.as_posix()
-                non_ascii_files.append(rel)
-
-        updates["encoding_nonascii_files"] = non_ascii_files
-
-        if non_ascii_files:
-            updates["encoding_check"] = False
-            updates["encoding_check_error"] = (
-                f"Non-ASCII Python files found ({len(non_ascii_files)} total): "
-                f"{', '.join(non_ascii_files[:5])}"
-                + (f" ... and {len(non_ascii_files) - 5} more" if len(non_ascii_files) > 5 else "")
-            )
+        if not scan_result.encoding_check:
             logger and logger.log_validation_result(
-                "Level 0 (Pre-Flight Sanity Guard)", "ASCII-only Python files", False, updates["encoding_check_error"]
+                "Level 0 (Pre-Flight Sanity Guard)",
+                "Strict UTF-8 & Token Cleanliness",
+                False,
+                scan_result.encoding_check_error or "Encoding validation violations detected",
             )
         else:
-            updates["encoding_check"] = True
-            updates["encoding_check_error"] = None
-            updates["encoding_nonascii_files"] = []
             logger and logger.log_validation_result(
-                "Level 0 (Pre-Flight Sanity Guard)", "ASCII-only Python files", True, "All files ASCII-safe"
+                "Level 0 (Pre-Flight Sanity Guard)",
+                "Strict UTF-8 & Token Cleanliness",
+                True,
+                f"All {scan_result.scanned_files_count} Python files strictly valid UTF-8 and token-clean",
             )
 
         write_level_log(
             state,
             "level-minus1",
             "encoding-validation",
-            "OK" if updates.get("encoding_check") else "FAILED",
+            "OK" if scan_result.encoding_check else "FAILED",
             time.time() - _step_start,
             updates,
         )
@@ -254,6 +235,10 @@ def node_encoding_validation(state: FlowState) -> dict:
     except Exception as e:
         updates["encoding_check"] = False
         updates["encoding_check_error"] = str(e)
+        updates["encoding_bom_files"] = []
+        updates["encoding_non_utf8_files"] = []
+        updates["encoding_disruptive_files"] = []
+        updates["encoding_nonascii_files"] = []
         logger and logger.log_error(
             "Level 0 (Pre-Flight Sanity Guard)",
             str(e),
