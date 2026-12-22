@@ -11,10 +11,11 @@ import ast
 from dataclasses import dataclass, field
 import io
 import logging
-import os
 from pathlib import Path
 import tokenize
 from typing import Any, Dict, List, Optional, Set, Tuple
+
+from sdlc_engine.security.scan_utils import VENDOR_DIR_NAMES, iter_project_py_files
 
 _logger = logging.getLogger(__name__)
 
@@ -56,27 +57,11 @@ DISRUPTIVE_CONFUSABLES: Dict[str, str] = {
 
 DISRUPTIVE_CHARS_SET: Set[str] = set(DISRUPTIVE_CONFUSABLES.keys())
 
-_VENDOR_DIR_NAMES: Set[str] = {
-    ".venv",
-    "venv",
-    "env",
-    "node_modules",
-    "site-packages",
-    ".git",
-    "__pycache__",
-    "dist",
-    "build",
-    ".tox",
-    ".mypy_cache",
-    ".pytest_cache",
-    ".eggs",
-    "sessions",
-    ".sdlc",
-    ".claude",
-    ".gemini",
-    ".ruff_cache",
-    ".hypothesis",
-}
+# The vendor prune list and the project file walk are owned by scan_utils. This
+# module previously carried its own copy; a pruning fix applied to one side never
+# reached the other. The private names are kept as aliases because tests and the
+# recovery module import them by those names.
+_VENDOR_DIR_NAMES: Set[str] = set(VENDOR_DIR_NAMES)
 
 _PROTECTED_TOKEN_NAMES: Set[str] = {
     "STRING",
@@ -588,34 +573,9 @@ def scan_file(file_path: Path, project_root: Optional[Path] = None) -> EncodingS
     )
 
 
-def _iter_project_py_files(project_root: Path, cap: int = 500):
-    """Yield up to `cap` project-owned .py files with in-place vendor directory pruning.
-
-    Prunes vendor directories directly in os.walk dirnames to prevent descending
-    into vendor subtrees, eliminating thousands of unnecessary filesystem I/O calls.
-
-    Args:
-        project_root: Root path of the project.
-        cap: Maximum number of files to yield.
-
-    Yields:
-        Path: Project Python files.
-    """
-    count = 0
-    resolved_root = project_root.resolve()
-    for root, dirnames, filenames in os.walk(project_root):
-        dirnames[:] = [d for d in dirnames if d not in _VENDOR_DIR_NAMES and not d.endswith(".egg-info")]
-        for f in filenames:
-            if f.lower().endswith(".py"):
-                file_path = Path(root) / f
-                try:
-                    if file_path.resolve().is_relative_to(resolved_root):
-                        yield file_path
-                        count += 1
-                        if count >= cap:
-                            return
-                except (ValueError, RuntimeError):
-                    continue
+# The project file walk is owned by scan_utils. The private name is retained as
+# an alias because tests and the recovery module import it by that name.
+_iter_project_py_files = iter_project_py_files
 
 
 def scan_project_encodings(project_root: Path, cap: int = 500) -> EncodingScanResult:

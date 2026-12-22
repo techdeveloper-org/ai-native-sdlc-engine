@@ -11,69 +11,25 @@ Contains:
 
 import io
 import logging
-import os
 import sys
 import time
 from pathlib import Path
 
 from sdlc_engine.routing.flow_state import FlowState
 from sdlc_engine.security.encoding_scan import scan_project_encodings
+from sdlc_engine.security.scan_utils import VENDOR_DIR_NAMES, iter_project_py_files
 from sdlc_engine.shared.logging.error_logger import ErrorLogger
 from sdlc_engine.shared.logging.step_logger import write_level_log
 
 _logger = logging.getLogger(__name__)
 
-_VENDOR_DIR_NAMES = {
-    ".venv",
-    "venv",
-    "env",
-    "node_modules",
-    "site-packages",
-    ".git",
-    "__pycache__",
-    "dist",
-    "build",
-    ".tox",
-    ".mypy_cache",
-    ".pytest_cache",
-    ".eggs",
-    "sessions",
-    ".sdlc",
-    ".claude",
-    ".gemini",
-    ".ruff_cache",
-    ".hypothesis",
-}
-
-
-def _iter_project_py_files(project_root: Path, cap: int = 500):
-    """Yield up to `cap` project-owned .py files with in-place vendor directory pruning.
-
-    Prunes vendor directories directly in os.walk dirnames to prevent descending
-    into vendor subtrees, eliminating thousands of unnecessary filesystem I/O calls.
-
-    Args:
-        project_root: Root path of the project.
-        cap: Maximum number of files to yield.
-
-    Yields:
-        Path: Project Python files.
-    """
-    count = 0
-    resolved_root = project_root.resolve()
-    for root, dirnames, filenames in os.walk(project_root):
-        dirnames[:] = [d for d in dirnames if d not in _VENDOR_DIR_NAMES and not d.endswith(".egg-info")]
-        for f in filenames:
-            if f.lower().endswith(".py"):
-                file_path = Path(root) / f
-                try:
-                    if file_path.resolve().is_relative_to(resolved_root):
-                        yield file_path
-                        count += 1
-                        if count >= cap:
-                            return
-                except (ValueError, RuntimeError):
-                    continue
+# The vendor prune list and the project file walk live in one place. This module
+# previously carried its own copy, which drifted from the copy in
+# ``encoding_scan`` whenever only one side was edited. The private name below is
+# retained as an alias because ``preflight_recovery`` and the regression tests
+# import it by that name.
+_VENDOR_DIR_NAMES = VENDOR_DIR_NAMES
+_iter_project_py_files = iter_project_py_files
 
 
 # ============================================================================
