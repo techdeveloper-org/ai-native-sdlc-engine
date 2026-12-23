@@ -25,9 +25,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 # chance -- it passed on Python 3.11 but broke every such patch on 3.10 in CI.
 # Importing them here makes resolution deterministic across interpreter versions.
 import sdlc_engine.integrations.github  # noqa: E402,F401
+import sdlc_engine.nodes  # noqa: E402,F401
 import sdlc_engine.quality  # noqa: E402,F401
 import sdlc_engine.quality.runtime_verification  # noqa: E402,F401
-import sdlc_engine.nodes  # noqa: E402,F401
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -176,3 +176,13 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(
                 pytest.mark.xfail(reason="Integration tests require full service initialization", strict=False)
             )
+
+
+@pytest.fixture
+def as_windows(monkeypatch):
+    """Make the Windows-only drive-path fixer run on any platform.
+
+    Args:
+        monkeypatch: Pytest patcher that restores the platform afterwards.
+    """
+    monkeypatch.setattr(sys, "platform", "win32")

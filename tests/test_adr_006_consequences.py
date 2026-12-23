@@ -18,7 +18,7 @@ Windows-safe: ASCII only, no Unicode characters.
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-ADR = REPO_ROOT / "docs" / "architecture" / "ADR-006-hook-free-execution.md"
+ADR = REPO_ROOT / "docs" / "architecture" / "adr-006-hook-free-execution.md"
 ORCHESTRATION_PROMPT = REPO_ROOT / "docs" / "orchestration_prompt.md"
 
 CONSEQUENCE_MARKERS = (

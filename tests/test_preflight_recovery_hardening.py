@@ -24,20 +24,14 @@ Verifies:
    - Edge case: Multiline raw docstrings with mixed escapes and backslashes preserved alongside inline code replacements.
 """
 
-from pathlib import Path
 import sys
+from pathlib import Path
+
 import pytest
 
 from sdlc_engine.security.preflight_merge import preflight_guard_merge_node
-from sdlc_engine.security.preflight_nodes import (
-    _iter_project_py_files,
-    node_unicode_fix,
-    node_windows_path_check,
-)
-from sdlc_engine.security.preflight_recovery import (
-    _load_failure_kb,
-    fix_preflight_guard_issues,
-)
+from sdlc_engine.security.preflight_nodes import _iter_project_py_files, node_unicode_fix, node_windows_path_check
+from sdlc_engine.security.preflight_recovery import _load_failure_kb, fix_preflight_guard_issues
 
 SEP = chr(92)
 
@@ -71,9 +65,8 @@ def drive_code_literal(variable_name: str, *parts: str) -> str:
 class TestStandaloneExecutionValidation:
     """Verification for auto-fix execution without session_id or backup manager."""
 
-    def test_standalone_valid_file_path_violation_auto_fixed_and_compiled_without_session(
-        self, tmp_path: Path
-    ) -> None:
+    @pytest.mark.usefixtures("as_windows")
+    def test_standalone_valid_file_path_violation_auto_fixed_and_compiled_without_session(self, tmp_path: Path) -> None:
         """Verify that a valid file with path violations is fixed and verified with compile() when session_id is None."""
         target_file = tmp_path / "valid_module.py"
         target_file.write_text(
@@ -99,6 +92,7 @@ class TestStandaloneExecutionValidation:
         assert (SEP + SEP) not in new_content
         compile(new_content, str(target_file), "exec")
 
+    @pytest.mark.usefixtures("as_windows")
     def test_standalone_syntax_error_triggers_fail_closed_rollback_without_session(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -129,11 +123,11 @@ class TestStandaloneExecutionValidation:
 
         assert result["auto_fix_complete"] is False
         assert any(
-            f"Validation failed for {target_file.name}, file restored" in err
-            for err in result["preflight_fix_errors"]
+            f"Validation failed for {target_file.name}, file restored" in err for err in result["preflight_fix_errors"]
         )
         assert target_file.read_text(encoding="utf-8") == original_content
 
+    @pytest.mark.usefixtures("as_windows")
     def test_standalone_multiple_violating_files_handled_independently(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -169,8 +163,7 @@ class TestStandaloneExecutionValidation:
         assert file_bad.read_text(encoding="utf-8") == bad_original
         assert result["auto_fix_complete"] is False
         assert any(
-            f"Validation failed for {file_bad.name}, file restored" in err
-            for err in result["preflight_fix_errors"]
+            f"Validation failed for {file_bad.name}, file restored" in err for err in result["preflight_fix_errors"]
         )
 
 
@@ -340,9 +333,7 @@ class TestVendorDirectoryPruning:
 
         assert main_file.resolve() in [p.resolve() for p in discovered]
 
-    def test_iter_project_py_files_strictly_prunes_vendor_and_engine_directories(
-        self, tmp_path: Path
-    ) -> None:
+    def test_iter_project_py_files_strictly_prunes_vendor_and_engine_directories(self, tmp_path: Path) -> None:
         """Verify that vendor directories are pruned in-place and never descended into."""
         normal_file = tmp_path / "valid.py"
         normal_file.write_text("a = 1\n", encoding="utf-8")
@@ -384,9 +375,8 @@ class TestVendorDirectoryPruning:
 class TestDocstringPreservation:
     """Verification for docstring preservation during automated code path remediation."""
 
-    def test_auto_fix_preserves_docstring_drive_paths_while_rewriting_code_paths(
-        self, tmp_path: Path
-    ) -> None:
+    @pytest.mark.usefixtures("as_windows")
+    def test_auto_fix_preserves_docstring_drive_paths_while_rewriting_code_paths(self, tmp_path: Path) -> None:
         """Verify that drive paths in module and function docstrings remain untouched while code paths are converted."""
         target_file = tmp_path / "docstring_and_code.py"
         doc_part = drive_path("example", "docstring", "path")
@@ -446,6 +436,7 @@ class TestDocstringPreservation:
         assert result["auto_fix_complete"] is True
         assert target_file.read_text(encoding="utf-8") == source
 
+    @pytest.mark.usefixtures("as_windows")
     def test_multiline_docstring_with_mixed_escapes_preserved_exactly(self, tmp_path: Path) -> None:
         """Verify that multiline raw docstrings with special escape sequences remain byte-identical during code fix."""
         target_file = tmp_path / "multiline_docstring.py"
@@ -454,9 +445,9 @@ class TestDocstringPreservation:
 
         source = (
             f'r"""\n'
-            f'Header section.\n'
-            f'Windows path example: {doc_part}\n'
-            f'Escape demonstration: \\n and \\t without real escapes.\n'
+            f"Header section.\n"
+            f"Windows path example: {doc_part}\n"
+            f"Escape demonstration: \\n and \\t without real escapes.\n"
             f'"""\n\n'
             f"def execute():\n"
             f"    {code_stmt}"
@@ -477,7 +468,7 @@ class TestDocstringPreservation:
 
         assert result["auto_fix_complete"] is True
         remediated = target_file.read_text(encoding="utf-8")
-        assert 'Windows path example: ' + doc_part in remediated
-        assert 'Escape demonstration: \\n and \\t without real escapes.' in remediated
+        assert "Windows path example: " + doc_part in remediated
+        assert "Escape demonstration: \\n and \\t without real escapes." in remediated
         assert 'LOG_PATH = "C:/logs/output.log"' in remediated
         compile(remediated, str(target_file), "exec")
