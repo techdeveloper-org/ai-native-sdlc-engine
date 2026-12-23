@@ -186,7 +186,7 @@ class TestWindowsPathIntegration:
         """Positive: Auto-fix normalizes mixed backslashes to pure forward slashes."""
         proj, logs = isolated_workspace
         target = proj / "mixed.py"
-        target.write_text('P = r"C:' + SEP + "projects/core" + SEP + 'utils/file.py"\n', encoding="utf-8")
+        target.write_text("# P C:" + SEP + "projects/core" + SEP + "utils/file.py\n", encoding="utf-8")
         state = {
             "session_id": "test_mixed",
             "project_root": str(proj),
@@ -262,7 +262,7 @@ class TestWindowsPathIntegration:
         target = proj / "escaped.py"
         double_sep = SEP + SEP
         escaped_str = f"C:{double_sep}Projects{double_sep}core"
-        target.write_text(f'PATH = "{escaped_str}"\n', encoding="utf-8")
+        target.write_text(f"# PATH {escaped_str}\n", encoding="utf-8")
 
         state = {
             "session_id": "test_escaped_no_double_slash",
@@ -283,7 +283,7 @@ class TestWindowsPathIntegration:
         sub_dir = proj / "subpkg"
         sub_dir.mkdir(parents=True)
         target = sub_dir / "service.py"
-        target.write_text(f'REPO = r"{make_drive_path("opt", "repo")}"\n', encoding="utf-8")
+        target.write_text(f'# REPO {make_drive_path("opt", "repo")}\n', encoding="utf-8")
 
         state = {
             "session_id": "test_chain_ext",
@@ -310,7 +310,7 @@ class TestWindowsPathIntegration:
         proj, logs = isolated_workspace
         target = proj / "x86_app.py"
         target.write_text(
-            f'BIN_PATH = r"{make_drive_path("Program Files (x86)", "VendorApp", "bin", "tool.exe")}"\n',
+            f'# BIN_PATH {make_drive_path("Program Files (x86)", "VendorApp", "bin", "tool.exe")}\n',
             encoding="utf-8",
         )
         state = {
@@ -329,7 +329,7 @@ class TestWindowsPathIntegration:
         proj, logs = isolated_workspace
         target = proj / "single_dir.py"
         target.write_text(
-            f'A_PATH = r"{make_drive_path("a", "nested", "file.py")}"\n',
+            f'# A_PATH {make_drive_path("a", "nested", "file.py")}\n',
             encoding="utf-8",
         )
         state = {
@@ -490,7 +490,7 @@ class TestWindowsPathSecurityAndRollback:
         proj, logs = isolated_workspace
         target = proj / "fail_closed.py"
         path_str = make_drive_path("data", "closed.py")
-        original_content = f'BAD = r"{path_str}"\n'
+        original_content = f"# BAD {path_str}\n"
         target.write_text(original_content, encoding="utf-8")
 
         monkeypatch.setattr(BackupManager, "backup_file", lambda *args, **kwargs: False)
@@ -515,7 +515,7 @@ class TestWindowsPathSecurityAndRollback:
 
         dirty = proj / "dirty.py"
         path_str = make_drive_path("data", "dirty.py")
-        dirty.write_text(f'DIRTY = r"{path_str}"\n', encoding="utf-8")
+        dirty.write_text(f"# DIRTY {path_str}\n", encoding="utf-8")
 
         state = {
             "session_id": "test_clean_no_backup",

@@ -556,7 +556,7 @@ class TestPreflightRecoveryLifecycleAndCoordination:
 
         path_file = tmp_path / "path_target.py"
         simulated_path = _build_windows_drive_path("ai_system", "models", "weights.bin")
-        path_file.write_text(f'CONFIG_PATH = r"{simulated_path}"\n', encoding="utf-8")
+        path_file.write_text(f"# CONFIG_PATH {simulated_path}\n", encoding="utf-8")
 
         bom_file = tmp_path / "bom_target.py"
         bom_file.write_bytes(UTF8_BOM + b"IS_READY = True\n")
