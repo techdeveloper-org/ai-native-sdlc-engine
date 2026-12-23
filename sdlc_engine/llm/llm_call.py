@@ -54,13 +54,15 @@ different construct from a deadline that kills a task, and only the second is
 banned.
 """
 
+import json
 import logging
 import os
 import shutil
+import urllib.request
 from abc import ABC, abstractmethod
 from typing import List, Optional
 
-from sdlc_engine.metrics.liveness import get_breaker, run_supervised
+from sdlc_engine.metrics.liveness import env_optional_seconds, get_breaker, run_supervised
 
 _log = logging.getLogger(__name__)
 
@@ -92,6 +94,20 @@ def _anthropic_socket_timeout(override=None):
     except (TypeError, ValueError):
         return DEFAULT_ANTHROPIC_HTTP_TIMEOUT
     return value if value > 0 else None
+
+
+def _read_json(req, timeout=None):
+    """Send a prepared request and decode the JSON response.
+
+    Args:
+        req: ``urllib.request.Request`` to send.
+        timeout: Socket timeout in seconds. None, the default, means unbounded.
+
+    Returns:
+        dict: The decoded response body.
+    """
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
 
 
 # =============================================================================
@@ -326,14 +342,13 @@ class AnthropicProvider(LLMProvider):
             import anthropic as _anthropic_sdk
 
             breaker = get_breaker("anthropic_api")
-            socket_timeout = _anthropic_socket_timeout(timeout)
             response = breaker.call(
                 lambda: client.messages.create(
                     model=api_model,
                     max_tokens=2048,
                     messages=[{"role": "user", "content": actual_prompt}],
                     temperature=temperature,
-                    timeout=socket_timeout,
+                    timeout=_anthropic_socket_timeout(timeout),
                 )
             )
             text = next((block.text for block in response.content if block.type == "text"), "").strip()
@@ -463,13 +478,12 @@ class GeminiProvider(LLMProvider):
                 req = _urllib_req.Request(url, data=req_data, headers={"Content-Type": "application/json"})
 
                 def _invoke_rest():
-                    with _urllib_req.urlopen(req, timeout=timeout or 60.0) as resp:
-                        resp_data = _json.loads(resp.read().decode("utf-8"))
-                        candidates = resp_data.get("candidates", [])
-                        if candidates:
-                            parts = candidates[0].get("content", {}).get("parts", [])
-                            if parts:
-                                return parts[0].get("text", "").strip()
+                    resp_data = _read_json(req, timeout)
+                    candidates = resp_data.get("candidates", [])
+                    if candidates:
+                        parts = candidates[0].get("content", {}).get("parts", [])
+                        if parts:
+                            return parts[0].get("text", "").strip()
                     return None
 
                 return breaker.call(_invoke_rest)
@@ -599,11 +613,10 @@ class OpenAIProvider(LLMProvider):
                 req = _urllib_req.Request(url, data=req_data, headers=headers)
 
                 def _invoke_rest():
-                    with _urllib_req.urlopen(req, timeout=timeout or 60.0) as resp:
-                        resp_data = _json.loads(resp.read().decode("utf-8"))
-                        choices = resp_data.get("choices", [])
-                        if choices:
-                            return choices[0].get("message", {}).get("content", "").strip()
+                    resp_data = _read_json(req, timeout)
+                    choices = resp_data.get("choices", [])
+                    if choices:
+                        return choices[0].get("message", {}).get("content", "").strip()
                     return None
 
                 return breaker.call(_invoke_rest)
@@ -645,7 +658,7 @@ class OllamaProvider(LLMProvider):
             import urllib.request as _urllib_req
 
             req = _urllib_req.Request(f"{self._host}/api/tags", headers={"User-Agent": "SDLC-Engine"})
-            with _urllib_req.urlopen(req, timeout=1.5) as resp:
+            with _urllib_req.urlopen(req, timeout=env_optional_seconds("OLLAMA_PROBE_TIMEOUT")) as resp:
                 return resp.status == 200
         except Exception:
             return False
@@ -701,9 +714,8 @@ class OllamaProvider(LLMProvider):
             )
 
             def _invoke_ollama():
-                with _urllib_req.urlopen(req, timeout=timeout or 60.0) as resp:
-                    resp_data = _json.loads(resp.read().decode("utf-8"))
-                    return resp_data.get("response", "").strip() or None
+                resp_data = _read_json(req, timeout)
+                return resp_data.get("response", "").strip() or None
 
             return breaker.call(_invoke_ollama)
         except Exception as exc:

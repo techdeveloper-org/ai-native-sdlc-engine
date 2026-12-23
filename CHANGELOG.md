@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.2.1] - 2026-12-23
+
+### Fixed
+- CI is green again (#354): stale `langgraph_engine`/`src` paths, fixed LLM HTTP timeouts (now unbounded by default per ADR-016; `OLLAMA_PROBE_TIMEOUT` opts in for the probe), legacy `CLAUDE_GITHUB_OWNER` injection, and test paths.
+
+### Changed
+- `AGENTS.md` moved to `docs/`.
+
+### Removed
+- The three policy-audit gates and two of their test files, which verified sprint reports built on deleted documents.
+
+---
+
 ## [2.2.0] - 2026-12-23
 
 ### Added

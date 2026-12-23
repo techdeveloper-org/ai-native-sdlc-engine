@@ -19,7 +19,7 @@ ASCII-only (cp1252-safe for Windows).
 """
 
 from .base import AbstractLanguageParser
-from .call_graph_builder_legacy import CallGraphBuilder, build_call_graph
+from .call_graph_builder_legacy import CallGraphBuilder, build_call_graph  # noqa: F401
 from .config import MAX_FILE_SIZE_KB, MAX_FILES, SUPPORTED_EXTENSIONS
 from .graph_model import CallGraph
 from .java_parser import JavaRegexParser

@@ -18,7 +18,7 @@ START, END, sdlc_output). Complete, not truncated.
 flowchart TD
     S([START]) --> F1
 
-    F1["ref: Pre-Flight Sanity Guard<br/>preflight_guard x 3 checks<br/>-> engine_logging (26 edges)"]
+    F1["ref: Pre-Flight Sanity Guard<br/>windows -> encoding -> unicode<br/>-> engine_logging (26 edges)"]
     F1 --> D1{"checks passed?"}
     D1 -->|no| F2["ref: Interactive Repair<br/>ask_preflight_guard_fix<br/>fix_preflight_guard"]
     F2 -.retry.-> F1
@@ -64,7 +64,7 @@ flowchart TD
 
 | Fragment | Pipeline nodes | Primary package | MEASURED cross-package edges |
 |---|---|---|---|
-| F1 | `preflight_guard_unicode/encoding/windows/merge` | `preflight_guard` (4 files) | to `engine_logging` 26, to `langgraph_engine` root 5 |
+| F1 | `preflight_guard_windows/encoding/unicode/merge` | `preflight_guard` (4 files) | to `engine_logging` 26, to `langgraph_engine` root 5 |
 | F2 | `ask_preflight_guard_fix`, `fix_preflight_guard` | `preflight_guard` | same as F1 |
 | F3 | `level1_session/complexity/context/merge/cleanup` | `context_sync` (12 files) | to `context_sync/architecture` 5, to `hooks` 4, to `analysis` 1 |
 | F4 | `sdlc_step0_pre_analysis` | `sdlc_pipeline` | to `parsers` 15 |
