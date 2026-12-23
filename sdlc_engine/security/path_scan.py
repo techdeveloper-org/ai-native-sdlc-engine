@@ -24,6 +24,8 @@ _CANDIDATE = re.compile(r"(?<![A-Za-z0-9_\\?/])([A-Za-z]):\\")
 _BARE_DRIVE_ROOT = re.compile(r"""(?<![A-Za-z0-9_\\?/])[A-Z]:\\+(?=["'])""")
 _SEPARATORS = re.compile(r"\\+")
 _REGEX_SYNTAX = re.compile(r"\\(?:[.^$*+?()\[\]{}|]|[AZ]$|[dDsSwWbB](?:[+*{?$]|\\[dDsSwWbB]))")
+_PROSE_PUNCTUATION = re.compile(r"""[,;:'"=]""")
+_ESCAPE_LETTERS = frozenset("ntr0bfv")
 _SPACED_FOLDERS = frozenset(
     {
         "program files",
@@ -110,9 +112,10 @@ def _runs_into_prose(tail: str) -> bool:
     Returns:
         bool: True when converting every backslash could change other text.
     """
-    return any(
-        len(segment.split()) > 1 and segment.lower() not in _SPACED_FOLDERS for segment in _SEPARATORS.split(tail)[1:-1]
-    )
+    segments = _SEPARATORS.split(tail)
+    if len(segments) > 2 and segments[-1] in _ESCAPE_LETTERS and _PROSE_PUNCTUATION.search(segments[-2]):
+        return True
+    return any(len(segment.split()) > 1 and segment.lower() not in _SPACED_FOLDERS for segment in segments[1:-1])
 
 
 def classify_value(value: str) -> Tuple[str, str]:

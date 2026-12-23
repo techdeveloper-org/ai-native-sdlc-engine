@@ -600,7 +600,8 @@ def main():
 
         # Return status code
         # HOOK FIX: Always return 0 so Claude Code doesn't treat flow errors as hook failures
-        sys.exit(0)  # Hook executed successfully, regardless of flow status
+        # Only an aborted or strict pre-flight stops the caller
+        sys.exit(1 if result.get("final_status") == "BLOCKED" else 0)
 
     except Exception as e:
         print(f"[ERROR] {SCRIPT_NAME}: {str(e)}", file=sys.stderr)

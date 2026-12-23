@@ -98,7 +98,9 @@ from sdlc_engine.security import (
     node_encoding_validation,
     node_unicode_fix,
     node_windows_path_check,
+    preflight_guard_escalate_node,
     preflight_guard_merge_node,
+    route_after_preflight_guard_escalate,
 )
 from sdlc_engine.session.backup_manager import is_safe_session_id
 from sdlc_engine.shared.logging.logger_factory import get_logger
@@ -615,7 +617,7 @@ def create_flow_graph(hook_mode: bool = False):
         route_after_preflight_guard,
         {
             "ask_preflight_guard_fix": "ask_preflight_guard_fix",
-            "level1_session": "level1_session",  # Session loader is first Level 1 node
+            "level1_session": "preflight_guard_escalate",
         },
     )
 
@@ -625,8 +627,16 @@ def create_flow_graph(hook_mode: bool = False):
         route_after_preflight_guard_user_choice,
         {
             "fix_preflight_guard": "fix_preflight_guard",
-            "level1_session": "level1_session",  # Go to Level 1 session loader
+            "level1_session": "preflight_guard_escalate",
         },
+    )
+
+    # Every way out of Level 0 passes the escalation gate before Level 1
+    graph.add_node("preflight_guard_escalate", preflight_guard_escalate_node)
+    graph.add_conditional_edges(
+        "preflight_guard_escalate",
+        route_after_preflight_guard_escalate,
+        {"level1_session": "level1_session", "sdlc_output": "sdlc_output"},
     )
 
     # After fix attempt, always retry Level -1 checks from start

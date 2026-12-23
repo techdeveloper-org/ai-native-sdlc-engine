@@ -48,7 +48,7 @@ A candidate is a drive letter, colon and backslash not preceded by a letter, dig
 Comments whose text from the drive letter onwards is one path.
 
 ### 3.2 Reported for a Manual Fix
-Every path in a code string (`str`, `bytes` or f-string), comments that mix a path with other text (including any comment where a directory holds a space outside a well-known Windows folder name such as `Program Files`), unparseable files and non-UTF-8 files. Each is reported with file, line and reason. A program may depend on the exact characters of a string in ways no static analysis can rule out (even `open(p).name` returns them), so these are for a person to change.
+Every path in a code string (`str`, `bytes` or f-string), comments that mix a path with other text (including any comment where a directory holds a space outside a well-known Windows folder name such as `Program Files`, or a punctuated name followed by a one-letter escape such as `\t`), unparseable files and non-UTF-8 files. Each is reported with file, line and reason. A program may depend on the exact characters of a string in ways no static analysis can rule out (even `open(p).name` returns them), so these are for a person to change.
 
 ### 3.3 Safety Steps
 1. Fail-closed backup before any write, only for files that will change.
@@ -64,6 +64,7 @@ Every path in a code string (`str`, `bytes` or f-string), comments that mix a pa
 - **Retry Budget:** `MAX_PREFLIGHT_ATTEMPTS = 3` (enforced in graph routing / `ask_preflight_guard_fix`).
 - **Interactive Resolution:** interactive terminals offer `[auto-fix/skip]`.
 - **Non-Interactive Default:** `auto-fix` when `sys.stdin.isatty() == False`.
+- **Unfixed problems:** before Level 1, a run with a terminal asks to continue or abort (unless the person already chose skip). A headless run continues with a list of the files, or stops with exit code 1 when `SDLC_STRICT_PREFLIGHT=1`.
 - **No progress:** a fix pass that changes no file (nothing fixable, backup or write refused) is not repeated. The run continues to Level 1 with the errors reported, and `preflight_fatal_failure` is not set.
 - **Failure Escalation:** only when 3 passes that each changed something still leave the check failing is `preflight_fatal_failure = True` set; the run continues to Level 1.
 - **Manual-Only Findings:** when the path check is the only failure and nothing is auto-fixable, the run goes straight to Level 1 with the findings logged; no retries.

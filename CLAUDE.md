@@ -1,7 +1,7 @@
 # AI-Native SDLC Engine - Project Context
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.5.1
+**Version:** 2.6.0
 **Type:** LangGraph Orchestration Pipeline with Call Graph Intelligence + Template Fast-Path
 **Last Updated:** 2026-12-23
 
@@ -20,8 +20,8 @@ AI-Native SDLC Engine is a 3-level LangGraph-based orchestration pipeline for au
 | **Status** | Active Development |
 | **Primary Location** | sdlc_engine/ |
 | **MCP Servers** | 13 servers -- all in separate repos under [techdeveloper-org](https://github.com/orgs/techdeveloper-org/repositories); 1 in-engine copy in sdlc_engine/mcp/ |
-| **Total Python Files** | ~278 (sdlc_engine/); 518 repo-wide |
-| **Test Files** | 120 (111 unit, 5 integration, 3 e2e, 1 load) |
+| **Total Python Files** | ~278 (sdlc_engine/); 519 repo-wide |
+| **Test Files** | 121 (112 unit, 5 integration, 3 e2e, 1 load) |
 | **Call Graph** | 578 classes, 3,985 methods, 4 languages (Python/Java/TS/Kotlin) |
 
 ---
@@ -365,6 +365,7 @@ All integrations are configurable via environment variables (default: disabled):
 | `LOG_FORMAT` | `""` | Set to `json` for structured JSON logging (container log aggregation) |
 | `FORCE_GRAPH_REBUILD` | `0` | Force call graph rebuild even if stale flag is False |
 | `ENABLE_RUNTIME_VERIFICATION` | `0` | Enable runtime contract/invariant verification on pipeline nodes |
+| `SDLC_STRICT_PREFLIGHT` | `0` | Headless runs stop with exit code 1 when Level 0 cannot fix a problem |
 | `STRICT_RUNTIME_VERIFICATION` | `0` | If 1, pipeline halts on first CRITICAL verification violation |
 
 ### Integration Lifecycle (Create -> Update -> Close)
