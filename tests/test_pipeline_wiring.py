@@ -12,6 +12,7 @@ import pytest
 from sdlc_engine.pipeline import orchestrator, subgraph
 from sdlc_engine.routing.sdlc_pipeline_routes import route_after_step5_review
 from sdlc_engine.routing.state_definition import FlowState
+from sdlc_engine.shared.utils import path_resolver
 
 ROOT = Path(__file__).resolve().parents[1]
 STALE_ROOTS = {"utils", "base", "session_hooks", "session_mcp_server"}
@@ -78,12 +79,14 @@ def test_step4_outcome_keys_are_declared() -> None:
         assert key in FlowState.__annotations__
 
 
+@pytest.mark.parametrize("key", ["step4_status", "step4_implementation_status"])
 @pytest.mark.parametrize("status, outcome", [("ERROR", False), ("OK", True)])
-def test_failed_step_is_not_checkpointed_as_success(monkeypatch, status: str, outcome: bool) -> None:
+def test_failed_step_is_not_checkpointed_as_success(monkeypatch, key: str, status: str, outcome: bool) -> None:
     """A step that reports ERROR must not be saved as successful.
 
     Args:
         monkeypatch: Pytest patcher.
+        key: State key carrying the status.
         status: Status the step returns.
         outcome: Expected success flag.
     """
@@ -111,7 +114,7 @@ def test_failed_step_is_not_checkpointed_as_success(monkeypatch, status: str, ou
     monkeypatch.setattr(subgraph, "_write_step_log", lambda *_a, **_k: None)
     monkeypatch.setattr(subgraph, "_write_telemetry", lambda *_a, **_k: None)
     monkeypatch.delenv("CLAUDE_DRY_RUN", raising=False)
-    subgraph._run_step(4, "Implementation", lambda _state: {"step4_status": status}, {})
+    subgraph._run_step(4, "Implementation", lambda _state: {key: status}, {})
     assert saved == [outcome]
 
 
@@ -129,6 +132,26 @@ def test_no_review_is_not_a_pass_and_is_not_retried(status: str) -> None:
 def test_orchestrator_imports_cleanly() -> None:
     """The graph factory is importable with every step wired."""
     assert orchestrator.create_flow_graph() is not None
+
+
+@pytest.mark.parametrize("memory", [False, True])
+def test_runtime_files_stay_out_of_the_install_directory(tmp_path: Path, monkeypatch, memory: bool) -> None:
+    """Session logs live under the logs root and nothing lands beside the code.
+
+    Args:
+        tmp_path: Temporary framework home.
+        monkeypatch: Pytest patcher.
+        memory: Whether the global memory directory exists.
+    """
+    for name in ("SDLC_LOGS_DIR", "CLAUDE_LOGS_DIR", "SDLC_DATA_DIR", "AI_NATIVE_SDLC_ENGINE_DATA_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("CLAUDE_WORKFLOW_ENGINE_DATA_DIR", raising=False)
+    monkeypatch.setenv("SDLC_HOME", str(tmp_path))
+    if memory:
+        (tmp_path / "memory").mkdir()
+    resolver = path_resolver.PathResolver()
+    assert resolver.get_session_logs_dir() == tmp_path / "logs" / "sessions"
+    assert resolver.get_data_dir().parent == tmp_path
 
 
 if __name__ == "__main__":

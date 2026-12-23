@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - Pipeline crashed at Step 1 on a wrong import; other stale imports, failed-step reporting, skipped-review reporting and the execution log table (#369).
+- Session logs go under the logs root, and a fresh machine no longer writes runtime data into the installed package.
 
 ---
 

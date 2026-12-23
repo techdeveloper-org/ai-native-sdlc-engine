@@ -364,7 +364,10 @@ def _run_step(
 
         duration = time.time() - step_start
 
-        failed = isinstance(result, dict) and result.get(f"step{step_number}_status") == "ERROR"
+        failed = isinstance(result, dict) and "ERROR" in (
+            result.get(f"step{step_number}_status"),
+            result.get(f"step{step_number}_implementation_status"),
+        )
         outcome = "ERROR" if failed else "OK"
 
         if metrics:
