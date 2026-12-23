@@ -16,10 +16,7 @@ except ImportError:
     FlowState = dict  # type: ignore[misc,assignment]
 
 try:
-    import sys as _sys
-
-    _sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent / "src"))
-    from utils.path_resolver import get_session_logs_dir
+    from sdlc_engine.shared.utils.path_resolver import get_session_logs_dir
 
     _LEVEL3V2_SESSION_LOGS_DIR = get_session_logs_dir()
 except ImportError:

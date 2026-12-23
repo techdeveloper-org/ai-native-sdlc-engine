@@ -55,10 +55,7 @@ from pathlib import Path
 from typing import Optional
 
 try:
-    import sys as _sys
-
-    _sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-    from utils.path_resolver import get_claude_home
+    from sdlc_engine.shared.utils.path_resolver import get_claude_home
 
     _ORCHESTRATOR_CLAUDE_HOME = get_claude_home()
 except ImportError:
@@ -373,10 +370,7 @@ def output_node(state: FlowState) -> dict:
 
     # SESSION ACCUMULATE - Record this request's data via MCP session tools
     try:
-        _src_mcp_dir = Path(__file__).resolve().parent.parent / "src" / "mcp"
-        if str(_src_mcp_dir) not in sys.path:
-            sys.path.insert(0, str(_src_mcp_dir))
-        from session_hooks import accumulate_request
+        from sdlc_engine.mcp.session_hooks import accumulate_request
 
         accumulate_request(
             session_id=state.get(StepKeys.SESSION_ID, ""),
@@ -463,15 +457,15 @@ def _save_pipeline_execution_log(state: FlowState, final_status: str) -> None:
         log_lines.append("|------|------|--------|----------|---------|")
 
         step_info = [
-            (0, "Pre-Analysis & CallGraph Scan", "step1_callgraph_available", "step1_files_read"),
+            (0, "Pre-Analysis & CallGraph Scan", "step0_callgraph_available", "call_graph_metrics"),
             (1, "Task Orchestration & Planning", "step1_task_type", "step1_complexity"),
-            (2, "Issue Tracking", "step1_status", "step1_issue_url"),
-            (3, "Branch & Workspace Setup", "step1_status", "step1_branch_name"),
-            (4, "Implementation & Code Generation", "step1_implementation_status", "step1_llm_invoked"),
-            (5, "Pull Request & Automated Review", "step1_status", "step1_pr_url"),
-            (6, "Issue & Ticket Closure", "step1_status", "step1_issue_closed"),
-            (7, "Documentation & UML Generation", "step1_documentation_status", "step1_update_count"),
-            (8, "Final Telemetry & Summary Report", "step2_status", "step2_voice_sent"),
+            (2, "Issue Tracking", "step2_status", "step2_issue_url"),
+            (3, "Branch & Workspace Setup", "step3_status", "step3_branch_name"),
+            (4, "Implementation & Code Generation", "step4_status", "step4_llm_invoked"),
+            (5, "Pull Request & Automated Review", "step5_status", "step5_pr_url"),
+            (6, "Issue & Ticket Closure", "step6_status", "step6_issue_closed"),
+            (7, "Documentation & UML Generation", "step7_documentation_status", "step7_update_count"),
+            (8, "Final Telemetry & Summary Report", "step8_status", "step8_voice_sent"),
         ]
 
         for step_num, name, status_key, detail_key in step_info:

@@ -6,16 +6,13 @@ import json
 import sys
 from pathlib import Path
 
-from sdlc_engine.shared.logging.logger_factory import get_logger
 from sdlc_engine.metrics.liveness import NoProgress, env_optional_seconds, run_supervised
+from sdlc_engine.shared.logging.logger_factory import get_logger
 
 logger = get_logger(__name__)
 
 try:
-    import sys as _sys
-
-    _sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "src"))
-    from utils.path_resolver import get_agents_dir, get_skills_dir
+    from sdlc_engine.shared.utils.path_resolver import get_agents_dir, get_skills_dir
 
     _LEVEL3_SKILLS_DIR = get_skills_dir()
     _LEVEL3_AGENTS_DIR = get_agents_dir()
@@ -381,5 +378,3 @@ def _read_project_context_snippets(project_root: str, max_chars: int = 1500) -> 
             break
 
     return readme_snippet, srs_snippet
-
-

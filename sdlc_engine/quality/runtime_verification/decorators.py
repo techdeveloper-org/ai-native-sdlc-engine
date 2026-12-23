@@ -12,10 +12,10 @@ import os
 import time
 from typing import Any, Callable
 
-from sdlc_engine.shared.logging.logger_factory import get_logger
 from sdlc_engine.metrics.tracing import create_span
 from sdlc_engine.quality.runtime_verification.contracts import NodeContract
 from sdlc_engine.quality.runtime_verification.verifier import RuntimeVerifier
+from sdlc_engine.shared.logging.logger_factory import get_logger
 
 _LOG = get_logger(__name__)
 
@@ -99,7 +99,7 @@ def verify_node(contract: NodeContract) -> Callable:
                     # Emit metrics when enabled (lazy import to avoid circular deps)
                     if os.getenv("ENABLE_METRICS", "0") == "1":
                         try:
-                            from sdlc_engine.metrics_exporter import inc_verification_violations  # noqa: PLC0415
+                            from sdlc_engine.metrics.exporter import inc_verification_violations  # noqa: PLC0415
 
                             node_name_str = getattr(contract, "node_name", "unknown")
                             for v in all_violations:

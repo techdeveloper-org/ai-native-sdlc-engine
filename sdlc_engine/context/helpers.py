@@ -29,8 +29,7 @@ from session_context import get_sessions_root as _get_sessions_root  # noqa: E40
 _LEVEL1_SESSION_LOGS_DIR = _get_sessions_root()
 
 try:
-    _sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "src"))
-    from utils.path_resolver import get_telemetry_dir
+    from sdlc_engine.shared.utils.path_resolver import get_telemetry_dir
 
     _LEVEL1_TELEMETRY_DIR = get_telemetry_dir()
 except ImportError:
@@ -46,7 +45,11 @@ except ImportError:
 
 # Level 1 new modules (graceful import fallback)
 try:
-    from sdlc_engine.context.complexity_calculator import calculate_complexity, calculate_graph_complexity, should_plan  # noqa: F401
+    from sdlc_engine.analysis.complexity_calculator import (  # noqa: F401
+        calculate_complexity,
+        calculate_graph_complexity,
+        should_plan,
+    )
 
     _COMPLEXITY_CALCULATOR_AVAILABLE = True
 except ImportError:
@@ -151,4 +154,3 @@ def _load_architecture_script(script_name):
     except Exception as exc:  # noqa: BLE001 - plugin boundary: an optional enhancement must never crash the pipeline
         _ARCH_LOADER_LOGGER.warning(f"context_sync architecture script failed to import {script_path}: {exc}")
         return None
-

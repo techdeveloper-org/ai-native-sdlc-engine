@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.6.1] - 2026-12-23
+
+### Fixed
+- Pipeline crashed at Step 1 on a wrong import; other stale imports, failed-step reporting, skipped-review reporting and the execution log table (#369).
+
+---
+
 ## [2.6.0] - 2026-12-23
 
 ### Added

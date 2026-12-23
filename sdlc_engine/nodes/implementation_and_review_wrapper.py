@@ -73,10 +73,10 @@ except ImportError as _imp_err:  # pragma: no cover
         return {
             "step5_pr_id": "0",
             "step5_pr_url": "",
-            "step5_review_passed": True,
+            "step5_review_passed": False,
             "step5_review_issues": ["implementation_and_review_implementation unavailable"],
             "step5_merged": False,
-            "step5_status": "ERROR",
+            "step5_status": "UNAVAILABLE",
             "step5_error": "implementation_and_review_implementation unavailable",
         }
 
@@ -140,7 +140,7 @@ def step4_implementation_note(state: FlowState) -> Dict[str, Any]:
         # D1: guard-and-skip -- resolve_and_enhance requires a valid graph object,
         # not None. Only call when pre_change_graph is a non-None object.
         try:
-            from sdlc_engine.pipeline.dep_resolver import resolve_and_enhance
+            from sdlc_engine.pipeline.resolver import resolve_and_enhance
 
             if call_context.get("call_graph_available") and pre_change_graph is not None:
                 _dep_result = resolve_and_enhance(project_root, pre_change_graph)
@@ -271,7 +271,7 @@ def step4_implementation_note(state: FlowState) -> Dict[str, Any]:
             # 2. Auto-fix if findings exist
             if scan_result.get("findings"):
                 try:
-                    from sdlc_engine.sonarqube.auto_fixer import run_fix_loop
+                    from sdlc_engine.sonarqube.sonar_auto_fixer import run_fix_loop
 
                     fix_result = run_fix_loop(project_root, scan_result["findings"], max_iterations=2)
                     result["step4_auto_fix_result"] = fix_result
@@ -376,10 +376,10 @@ def step5_pull_request_node(state: FlowState) -> Dict[str, Any]:
         _with_network_retry,
         state,
         fallback_result={
-            "step5_review_passed": True,  # Allow pipeline to continue on error
+            "step5_review_passed": False,
             "step5_review_issues": ["Step 11 failed - skipping review"],
             "step5_retry_count": state.get("step5_retry_count", 0),
-            "step5_status": "ERROR",
+            "step5_status": "UNAVAILABLE",
         },
     )
 
@@ -455,6 +455,8 @@ def step5_pull_request_node(state: FlowState) -> Dict[str, Any]:
 
     # --- Quality Gate: Evaluate all gates before merge ---
     try:
+        if result.get("step5_status") in ("SKIPPED", "UNAVAILABLE"):
+            raise RuntimeError("there is no review to gate")
         from sdlc_engine.quality.gate import evaluate_quality_gate, generate_gate_report
 
         project_root = state.get("project_root", ".")
@@ -538,5 +540,3 @@ def step5_pull_request_node(state: FlowState) -> Dict[str, Any]:
                 logger.warning("[v2] Figma integration (step11) failed (non-blocking): {}", str(e))
 
     return result
-
-

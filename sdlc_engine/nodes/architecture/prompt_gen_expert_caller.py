@@ -160,7 +160,7 @@ def _load_template():
         Tuple of (template_text, error_message); exactly one element is None.
     """
     try:
-        from sdlc_engine.standards import build_default_resolver
+        from sdlc_engine.standards.resolver import build_default_resolver
 
         resource = build_default_resolver().fetch_kg_file(_MASTER_TEMPLATE_RELPATH)
         return resource.content, None

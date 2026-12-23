@@ -47,16 +47,15 @@ try:
     _SKILLS_ROOT_DEFAULT = get_skills_dir()
 except ImportError:
     try:
-        import sys as _sys
-
-        _sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "src"))
-        from utils.path_resolver import get_skills_dir
+        from sdlc_engine.shared.utils.path_resolver import get_skills_dir
 
         _SKILLS_ROOT_DEFAULT = get_skills_dir()
     except ImportError:
         _home = Path.home() / ".sdlc" if (Path.home() / ".sdlc").exists() else Path.home() / ".claude"
         _SKILLS_ROOT_DEFAULT = _home / "skills"
 
+from sdlc_engine.agents.version_selector import handle_deprecated, validate_version_set
+from sdlc_engine.llm.patterns import SkillRegistry
 from sdlc_engine.pipeline.dependency_resolver import (
     build_dependency_graph,
     detect_circular,
@@ -64,8 +63,6 @@ from sdlc_engine.pipeline.dependency_resolver import (
     resolve_dependencies,
 )
 from sdlc_engine.standards.resolver import LocalSiblingAdapter, locate_library_root
-from sdlc_engine.llm.patterns import SkillRegistry
-from sdlc_engine.agents.version_selector import handle_deprecated, validate_version_set
 
 # ---------------------------------------------------------------------------
 # Constants

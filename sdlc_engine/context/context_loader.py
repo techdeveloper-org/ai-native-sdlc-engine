@@ -9,11 +9,12 @@ import sys
 from pathlib import Path
 
 try:
-    from sdlc_engine.shared.state.flow_state import FlowState
+    from sdlc_engine.routing.flow_state import FlowState
 except ImportError:
     FlowState = dict  # type: ignore[misc,assignment]
 
 from sdlc_engine.shared.logging.logger_factory import get_logger
+
 from .helpers import (
     _CONTEXT_CACHE_AVAILABLE,
     _DEDUPLICATOR_AVAILABLE,
@@ -587,4 +588,3 @@ def node_context_loader(state):
         except OSError as exc:
             logger.debug(f"[context_loader] telemetry write skipped: {exc}")
         return result
-

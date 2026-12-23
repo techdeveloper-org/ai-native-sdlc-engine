@@ -40,7 +40,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
-from sdlc_engine.shared.logging.infrastructure import get_infra
+from sdlc_engine.shared.config.infrastructure import get_infra
 from sdlc_engine.shared.logging.logger_factory import get_logger
 
 logger = get_logger(__name__)

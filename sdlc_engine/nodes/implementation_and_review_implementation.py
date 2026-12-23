@@ -288,6 +288,7 @@ def step5_pull_request_review(state: FlowState) -> Dict[str, Any]:
         # --- Gate: branch must exist ---
         if not state.get("step3_branch_created", False):
             result["step5_status"] = "SKIPPED"
+            result["step5_review_passed"] = False
             result["step5_error"] = "step3_branch_created is False; skipping PR creation"
             logger.warning("[Step11] {}", result["step5_error"])
             result["step5_execution_time_ms"] = (time.time() - step_start) * 1000
@@ -296,6 +297,7 @@ def step5_pull_request_review(state: FlowState) -> Dict[str, Any]:
         # --- Gate: Level3GitHubWorkflow must be importable ---
         if Level3GitHubWorkflow is None:
             result["step5_status"] = "SKIPPED"
+            result["step5_review_passed"] = False
             result["step5_error"] = "Level3GitHubWorkflow import failed; skipping PR creation"
             logger.warning("[Step11] {}", result["step5_error"])
             result["step5_execution_time_ms"] = (time.time() - step_start) * 1000
@@ -316,6 +318,7 @@ def step5_pull_request_review(state: FlowState) -> Dict[str, Any]:
         branch_name: str = state.get("step3_branch_name", "") or ""
         if not branch_name:
             result["step5_status"] = "SKIPPED"
+            result["step5_review_passed"] = False
             result["step5_error"] = "step3_branch_name is empty; cannot create PR"
             logger.warning("[Step11] {}", result["step5_error"])
             result["step5_execution_time_ms"] = (time.time() - step_start) * 1000
@@ -397,5 +400,3 @@ def step5_pull_request_review(state: FlowState) -> Dict[str, Any]:
         result["step5_execution_time_ms"],
     )
     return result
-
-

@@ -496,6 +496,8 @@ class FlowState(TypedDict, total=False):
     # Step 10: Implementation Execution (NEW - PHASE 2B)
     step4_tasks_executed: int  # Number of tasks executed
     step4_modified_files: List[str]  # List of modified files
+    step4_status: str  # Step 4 outcome; ERROR when implementation failed
+    step4_llm_invoked: bool  # Whether an LLM was called for implementation
     step4_implementation_status: str  # Implementation status (OK/ERROR)
     step4_changes_summary: Optional[Dict]  # Summary of changes
     step4_execution_time_ms: Optional[float]

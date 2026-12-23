@@ -12,10 +12,10 @@ import os
 from dataclasses import asdict
 from typing import Any, Dict, List, Optional, Union
 
-from sdlc_engine.shared.logging.logger_factory import get_logger
 from sdlc_engine.quality.runtime_verification.contracts import NodeContract, PreconditionSpec, Violation
 from sdlc_engine.quality.runtime_verification.invariants import get_transition_guard
 from sdlc_engine.quality.runtime_verification.report import VerificationReport
+from sdlc_engine.shared.logging.logger_factory import get_logger
 
 _LOG = get_logger(__name__)
 
@@ -250,7 +250,7 @@ class RuntimeVerifier:
             )
             if os.getenv("ENABLE_METRICS", "0") == "1":
                 try:
-                    from sdlc_engine.metrics_exporter import inc_verification_violations  # noqa: PLC0415
+                    from sdlc_engine.metrics.exporter import inc_verification_violations  # noqa: PLC0415
 
                     for violation in violations:
                         inc_verification_violations(

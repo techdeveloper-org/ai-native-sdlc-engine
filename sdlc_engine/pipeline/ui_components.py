@@ -42,8 +42,9 @@ except ImportError:
 
     logger = logging.getLogger(__name__)
 
-from sdlc_engine.analysis.decision_explainer import DecisionExplainer, DecisionExplanation
+from sdlc_engine.llm.decision_explainer import DecisionExplainer, DecisionExplanation
 from sdlc_engine.shared.errors.error_messages import ErrorMessages
+
 from .progress_display import STEP_LABELS, ProgressDisplay, format_step_status
 
 # ---------------------------------------------------------------------------

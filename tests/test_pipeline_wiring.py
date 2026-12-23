@@ -1,0 +1,109 @@
+"""Internal imports resolve and step outcomes are reported truthfully (#369)."""
+
+import ast
+import importlib
+from pathlib import Path
+
+import pytest
+
+from sdlc_engine.pipeline import orchestrator, subgraph
+from sdlc_engine.routing.sdlc_pipeline_routes import route_after_step5_review
+from sdlc_engine.routing.state_definition import FlowState
+
+ROOT = Path(__file__).resolve().parents[1]
+STALE_ROOTS = {"utils", "base", "session_hooks", "session_mcp_server"}
+
+
+def _imports():
+    """Yield every import of an engine module or of a removed top-level name.
+
+    Yields:
+        tuple: Source location, target module and imported names.
+    """
+    for path in sorted((ROOT / "sdlc_engine").rglob("*.py")):
+        package = list(path.relative_to(ROOT).with_suffix("").parts)[:-1]
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8-sig"))):
+            if not isinstance(node, ast.ImportFrom):
+                continue
+            target = node.module or ""
+            if node.level:
+                base = package[: len(package) - (node.level - 1)]
+                target = ".".join(base + ([node.module] if node.module else []))
+            if target.split(".")[0] not in STALE_ROOTS | {"sdlc_engine"}:
+                continue
+            yield f"{path.relative_to(ROOT)}:{node.lineno}", target, [a.name for a in node.names]
+
+
+def test_every_internal_import_resolves() -> None:
+    """A wrong path inside a try block fails silently, so check them all."""
+    broken = []
+    for where, target, names in _imports():
+        if where.startswith("sdlc_engine") and "mcp" in where and target.startswith("base"):
+            continue
+        try:
+            module = importlib.import_module(target)
+            for name in names:
+                if name != "*" and not hasattr(module, name):
+                    importlib.import_module(f"{target}.{name}")
+        except ImportError as exc:
+            broken.append(f"{where} {target}: {exc}")
+    assert broken == []
+
+
+def test_step4_outcome_keys_are_declared() -> None:
+    """Undeclared keys are dropped between graph nodes."""
+    for key in ("step4_status", "step4_llm_invoked", "step5_status"):
+        assert key in FlowState.__annotations__
+
+
+@pytest.mark.parametrize("status, outcome", [("ERROR", False), ("OK", True)])
+def test_failed_step_is_not_checkpointed_as_success(monkeypatch, status: str, outcome: bool) -> None:
+    """A step that reports ERROR must not be saved as successful.
+
+    Args:
+        monkeypatch: Pytest patcher.
+        status: Status the step returns.
+        outcome: Expected success flag.
+    """
+    saved = []
+
+    class Checkpoints:
+        """Record what would be saved."""
+
+        def save_checkpoint(self, _step, _state, success_status):
+            """Keep the flag.
+
+            Args:
+                _step: Step number.
+                _state: Merged state.
+                success_status: Flag under test.
+
+            Returns:
+                bool: Always True.
+            """
+            saved.append(success_status)
+            return True
+
+    monkeypatch.setattr(subgraph, "_get_checkpoint_manager", Checkpoints)
+    monkeypatch.setattr(subgraph, "_get_metrics_collector", lambda: None)
+    monkeypatch.setattr(subgraph, "_write_step_log", lambda *_a, **_k: None)
+    monkeypatch.setattr(subgraph, "_write_telemetry", lambda *_a, **_k: None)
+    monkeypatch.delenv("CLAUDE_DRY_RUN", raising=False)
+    subgraph._run_step(4, "Implementation", lambda _state: {"step4_status": status}, {})
+    assert saved == [outcome]
+
+
+@pytest.mark.parametrize("status", ["SKIPPED", "UNAVAILABLE"])
+def test_no_review_is_not_a_pass_and_is_not_retried(status: str) -> None:
+    """Closure follows directly when there was nothing to review.
+
+    Args:
+        status: Step 5 status.
+    """
+    state = {"step5_status": status, "step5_review_passed": False}
+    assert route_after_step5_review(state) == "sdlc_step6_issue_closure"
+
+
+def test_orchestrator_imports_cleanly() -> None:
+    """The graph factory is importable with every step wired."""
+    assert orchestrator.create_flow_graph() is not None

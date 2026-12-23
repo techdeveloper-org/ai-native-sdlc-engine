@@ -169,20 +169,16 @@ def step7_project_documentation_update(state: FlowState) -> Dict[str, Any]:
         # UML diagram generation (best-effort, non-blocking)
         uml_diagrams_generated = []
         try:
-            from sdlc_engine.diagrams.uml.legacy_generator import UmlGenerators
+            from sdlc_engine.diagrams.uml.legacy_generator import UMLDiagramGenerator
 
-            # Respect UML_OUTPUT_DIR env var (v1.16.1)
-            uml_output_dir = os.environ.get(
-                "UML_OUTPUT_DIR",
-                str(Path(state.get("project_root", ".")) / "uml"),
-            )
-            uml_gen = UmlGenerators(
-                project_root=state.get("project_root", "."),
-                output_dir=uml_output_dir,
-            )
-            for diagram_type in ["class", "component", "sequence"]:
+            uml_gen = UMLDiagramGenerator(state.get("project_root", "."))
+            for diagram_type, generate in (
+                ("class", uml_gen.generate_class_diagram),
+                ("component", uml_gen.generate_component_diagram),
+                ("sequence", uml_gen.generate_sequence_diagram),
+            ):
                 try:
-                    uml_gen.generate(diagram_type)
+                    uml_gen.save_diagram(f"{diagram_type}-diagram", generate())
                     uml_diagrams_generated.append(diagram_type)
                 except Exception as exc:
                     logger.debug(f"[step13] UML diagram '{diagram_type}' skipped: {exc}")
@@ -404,5 +400,3 @@ def step8_final_summary_generation(state: FlowState) -> Dict[str, Any]:
 
     except Exception as e:
         return {"step8_status": "ERROR", "step8_error": str(e)}
-
-

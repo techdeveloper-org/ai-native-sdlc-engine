@@ -18,10 +18,7 @@ from typing import Any, Dict, Optional
 from loguru import logger
 
 try:
-    import sys as _sys
-
-    _sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-    from utils.path_resolver import get_session_logs_dir
+    from sdlc_engine.shared.utils.path_resolver import get_session_logs_dir
 
     _SESSION_LOGS_DIR = get_session_logs_dir()
 except ImportError:

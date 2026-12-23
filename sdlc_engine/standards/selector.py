@@ -19,9 +19,9 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List
 
-from sdlc_engine.shared.logging.logger_factory import get_logger
-from sdlc_engine.shared.logging.error_logger import ErrorLogger
 from sdlc_engine.llm.patterns import memoize
+from sdlc_engine.shared.logging.error_logger import ErrorLogger
+from sdlc_engine.shared.logging.logger_factory import get_logger
 from sdlc_engine.standards.library_adapter import (
     PRIORITY_LIBRARY_LANGUAGE_SKILL,
     PRIORITY_LIBRARY_SKILL,
@@ -32,10 +32,7 @@ from sdlc_engine.standards.library_adapter import (
 logger = get_logger(__name__)
 
 try:
-    import sys as _sys
-
-    _sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "src"))
-    from utils.path_resolver import display_path, get_claude_home, get_policies_dir
+    from sdlc_engine.shared.utils.path_resolver import display_path, get_claude_home, get_policies_dir
 
     _STANDARD_SELECTOR_POLICIES_DIR = get_policies_dir()
     _STANDARD_SELECTOR_CLAUDE_HOME = get_claude_home()

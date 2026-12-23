@@ -22,10 +22,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 try:
-    import sys as _sys
-
-    _sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "src"))
-    from utils.path_resolver import get_benchmarks_dir
+    from sdlc_engine.shared.utils.path_resolver import get_benchmarks_dir
 
     _BENCHMARKS_DIR = get_benchmarks_dir()
 except ImportError:
