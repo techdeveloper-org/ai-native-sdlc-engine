@@ -92,7 +92,8 @@ def _configure_stream(stream: Optional[TextIO]) -> bool:
     if stream is None:
         return False
 
-    if _stream_encoding(stream).lower().replace("-", "") == "utf8":
+    is_utf8 = _stream_encoding(stream).lower().replace("-", "") == "utf8"
+    if is_utf8 and getattr(stream, "errors", None) == ERRORS_POLICY:
         return True
 
     reconfigure = getattr(stream, "reconfigure", None)
@@ -102,6 +103,9 @@ def _configure_stream(stream: Optional[TextIO]) -> bool:
             return True
         except (ValueError, OSError, io.UnsupportedOperation):
             pass
+
+    if is_utf8:
+        return True
 
     buffer = getattr(stream, "buffer", None)
     if buffer is not None:
@@ -125,12 +129,11 @@ def ensure_utf8_console(
     stdout: Optional[TextIO] = None,
     stderr: Optional[TextIO] = None,
     stdin: Optional[TextIO] = None,
-    platform: Optional[str] = None,
 ) -> ConsoleState:
     """Configure standard streams for UTF-8 output, once per process.
 
-    Idempotent: after the first call the recorded state is returned and the
-    streams are not touched again. Never raises; a stream that cannot be
+    Idempotent: after the first successful call the recorded state is returned and
+    stdout/stderr are not touched again. ``stdin`` is handled on every call. Never raises; a stream that cannot be
     reconfigured yields ``supported=False`` with a reason in ``detail``.
 
     Args:
@@ -139,13 +142,15 @@ def ensure_utf8_console(
         stdin: Optional inbound stream. Only the push-gate MCP server passes
             this, because it reads a JSON wire protocol from stdin; every other
             call site leaves it None.
-        platform: Platform string for testing. Defaults to ``sys.platform``.
 
     Returns:
         ConsoleState: The observed result. ``already_configured`` is True when
             the work had been done by an earlier call.
     """
     global _STATE
+
+    if stdin is not None:
+        _configure_stream(stdin)
 
     if _STATE is not None:
         return ConsoleState(
@@ -163,9 +168,6 @@ def ensure_utf8_console(
 
     out_ok = _configure_stream(out_stream)
     err_ok = _configure_stream(err_stream)
-    if stdin is not None:
-        _configure_stream(stdin)
-
     supported = out_ok or err_ok
     if supported:
         detail = "streams configured for utf-8"
@@ -174,7 +176,7 @@ def ensure_utf8_console(
     else:
         detail = "streams expose neither reconfigure nor buffer"
 
-    _STATE = ConsoleState(
+    result = ConsoleState(
         supported=supported,
         already_configured=False,
         stdout_encoding=_stream_encoding(sys.stdout if stdout is None else stdout),
@@ -183,7 +185,9 @@ def ensure_utf8_console(
         lossless=True,
         detail=detail,
     )
-    return _STATE
+    if supported:
+        _STATE = result
+    return result
 
 
 def reset_for_tests() -> None:

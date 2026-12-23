@@ -9,15 +9,16 @@ Contains:
 - node_windows_path_check: Forward slashes, no drive letters in paths
 """
 
-import io
 import logging
 import sys
 import time
 from pathlib import Path
 
+from sdlc_engine.console_bootstrap import ensure_utf8_console
 from sdlc_engine.routing.flow_state import FlowState
 from sdlc_engine.security.encoding_scan import scan_project_encodings
 from sdlc_engine.security.scan_utils import VENDOR_DIR_NAMES, iter_project_py_files
+from sdlc_engine.security.unicode_scan import scan_bytes
 from sdlc_engine.shared.logging.error_logger import ErrorLogger
 from sdlc_engine.shared.logging.step_logger import write_level_log
 
@@ -37,11 +38,45 @@ _iter_project_py_files = iter_project_py_files
 # ============================================================================
 
 
-def node_unicode_fix(state: FlowState) -> dict:
-    """Auto-fix Windows Unicode/UTF-8 encoding issues.
+_TEXT_AUDIT_KEYS = {
+    "line-ending": "unicode_mixed_line_endings",
+    "control-char": "unicode_control_char_files",
+    "bidi": "unicode_bidi_files",
+    "lossy": "unicode_lossy_substitutions",
+}
 
-    On Windows, ensures sys.stdout and sys.stderr are UTF-8 encoded
-    to prevent encoding errors when printing special characters.
+
+def _audit_text_integrity(project_root: Path) -> dict:
+    """Collect report-only text-shape findings for the project's Python files.
+
+    The findings never influence ``unicode_check``: no repair path exists for
+    them, so failing on them would only burn the retry budget.
+
+    Args:
+        project_root: Root directory to scan.
+
+    Returns:
+        dict: One sorted list of relative POSIX paths per audit state key.
+    """
+    found = {key: [] for key in _TEXT_AUDIT_KEYS.values()}
+    for path in iter_project_py_files(project_root):
+        try:
+            raw = path.read_bytes()
+        except OSError as exc:
+            _logger.warning("text audit skipped an unreadable file", extra={"file": path.name, "error": str(exc)})
+            continue
+        relative = path.relative_to(project_root).as_posix()
+        for category in scan_bytes(raw).categories():
+            if category in _TEXT_AUDIT_KEYS:
+                found[_TEXT_AUDIT_KEYS[category]].append(relative)
+    return found
+
+
+def node_unicode_fix(state: FlowState) -> dict:
+    """Configure the console for UTF-8 and audit project text integrity.
+
+    On Windows, ensures sys.stdout and sys.stderr are UTF-8 encoded. On every
+    platform, records report-only text-shape findings.
 
     Args:
         state: FlowState
@@ -66,45 +101,37 @@ def node_unicode_fix(state: FlowState) -> dict:
             write_level_log(state, "level-minus1", "unicode-fix", "SKIP", time.time() - _step_start, updates)
             return updates
 
-        if sys.platform != "win32":
-            updates["unicode_check"] = True
-            updates["unicode_check_error"] = None
-            logger and logger.log_validation_result(
-                "Level 0 (Pre-Flight Sanity Guard)", "Unicode UTF-8 Fix", True, "Not Windows platform"
-            )
-            write_level_log(state, "level-minus1", "unicode-fix", "SKIP", time.time() - _step_start, updates)
-            return updates
-
-        applied = False
-
-        if hasattr(sys.stdout, "reconfigure"):
-            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-            applied = True
-        elif hasattr(sys.stdout, "buffer"):
-            sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-            applied = True
-
-        if hasattr(sys.stderr, "reconfigure"):
-            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-            applied = True
-        elif hasattr(sys.stderr, "buffer"):
-            sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
-            applied = True
-
-        updates["unicode_check"] = True
-        updates["unicode_check_error"] = None
-        if applied:
+        console = ensure_utf8_console() if sys.platform == "win32" else None
+        supported = console is None or console.supported
+        updates["unicode_check"] = supported
+        updates["unicode_check_error"] = None if supported else console.detail
+        updates["unicode_stdout_encoding"] = (
+            console.stdout_encoding if console else str(getattr(sys.stdout, "encoding", "unknown"))
+        )
+        updates["unicode_stderr_encoding"] = (
+            console.stderr_encoding if console else str(getattr(sys.stderr, "encoding", "unknown"))
+        )
+        updates["unicode_errors_policy"] = (
+            console.errors_policy if console else str(getattr(sys.stdout, "errors", "unknown"))
+        )
+        if console and console.supported and not console.already_configured:
             existing = state.get("auto_fix_applied") or []
             updates["auto_fix_applied"] = list(existing) + ["Unicode UTF-8 encoding"]
-            logger and logger.log_validation_result(
-                "Level 0 (Pre-Flight Sanity Guard)", "Unicode UTF-8 Fix", True, "UTF-8 encoding applied"
-            )
-        else:
-            logger and logger.log_validation_result(
-                "Level 0 (Pre-Flight Sanity Guard)", "Unicode UTF-8 Fix", True, "Already UTF-8 configured"
-            )
-        _logger.debug("[L0 UNICODE FIX] Returning: %s", list(updates.keys()))
-        write_level_log(state, "level-minus1", "unicode-fix", "OK", time.time() - _step_start, updates)
+
+        try:
+            updates.update(_audit_text_integrity(_pr))
+        except Exception as audit_error:  # noqa: BLE001
+            _logger.warning("report-only text audit failed", extra={"error": str(audit_error)})
+
+        logger and logger.log_validation_result(
+            "Level 0 (Pre-Flight Sanity Guard)",
+            "Unicode UTF-8 Fix",
+            supported,
+            console.detail if console else "Not Windows platform",
+        )
+        write_level_log(
+            state, "level-minus1", "unicode-fix", "OK" if supported else "FAILED", time.time() - _step_start, updates
+        )
         return updates
 
     except Exception as e:

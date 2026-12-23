@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.2.0] - 2026-12-23
+
+### Added
+- Single console bootstrap (`sdlc_engine/console_bootstrap.py`) and report-only text-integrity audit with seven state keys (#352).
+
+### Changed
+- Unicode policy elevated to v2.1.0. Level 0 order is now Windows path, encoding, unicode; retries restart at the first node.
+- Nine console reconfiguration sites delegate to the single bootstrap, using `backslashreplace`.
+
+### Fixed
+- The Level 0 auto-fixer could modify files outside the project root or replace symlinks. Such targets are now refused and reported.
+
+---
+
 ## [2.1.1] - 2026-11-10
 
 ### Changed

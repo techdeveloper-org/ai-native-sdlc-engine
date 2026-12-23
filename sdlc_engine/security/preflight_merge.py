@@ -11,18 +11,12 @@ Contains:
 import logging
 import time
 
-from sdlc_engine.shared.logging.error_logger import ErrorLogger
 from sdlc_engine.routing.flow_state import FlowState
+from sdlc_engine.routing.step_keys import MAX_PREFLIGHT_ATTEMPTS  # noqa: F401
+from sdlc_engine.shared.logging.error_logger import ErrorLogger
 from sdlc_engine.shared.logging.step_logger import write_level_log
 
 _logger = logging.getLogger(__name__)
-
-
-# ============================================================================
-# CONSTANTS
-# ============================================================================
-
-MAX_PREFLIGHT_ATTEMPTS = 3
 
 
 # ============================================================================
@@ -114,4 +108,3 @@ def preflight_guard_merge_node(state: FlowState) -> dict:
         updates,
     )
     return updates
-

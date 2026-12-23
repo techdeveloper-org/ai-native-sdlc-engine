@@ -1,56 +1,52 @@
-# Unicode UTF-8 Fix Policy
+# Unicode UTF-8 and Text Integrity Policy
 
-**Version:** 1.0.0
+**Version:** 2.1.0
 **Priority:** CRITICAL
 **Status:** ACTIVE
-**Scope:** Windows only (sys.platform == 'win32')
+**Scope:** Level 0 (Pre-Flight Sanity Guard), Step 3 of 3. Console setup is Windows only; the text audit runs on every platform.
 
 ---
 
-## Purpose
+## 1. Purpose
 
-Windows uses cp1252 encoding by default for console output. Python scripts that output
-Unicode characters (emojis, non-Latin text, special symbols) will crash with
-`UnicodeEncodeError` unless stdout/stderr are reconfigured to UTF-8.
+Windows consoles default to a legacy codepage, so printing non-ASCII text can crash with
+`UnicodeEncodeError`. This policy configures the standard streams and records text-shape
+problems in project files.
 
----
+## 2. Console bootstrap
 
-## Detection
+- One implementation: `sdlc_engine/console_bootstrap.py::ensure_utf8_console()`. The only exception is `sdlc_engine/mcp/push_gate/server.py`, which must stay self-contained.
+- Streams are set to UTF-8 with `errors="backslashreplace"`, so nothing is silently replaced by `?`.
+- `reconfigure()` is tried first, then a `TextIOWrapper` over the stream buffer.
+- A successful result is cached for the process. `stdin` is handled on every call that passes it.
+- The function never raises; failure is reported as `supported=False`.
 
-1. Check if `sys.platform == 'win32'`
-2. If not Windows, mark as PASS (skip)
-3. Attempt to reconfigure `sys.stdout` and `sys.stderr` to UTF-8 encoding
-4. Use `sys.stdout.reconfigure(encoding='utf-8')` (Python 3.7+)
-5. Fallback: wrap `sys.stdout.buffer` with `io.TextIOWrapper(encoding='utf-8')`
+## 3. Text integrity audit (report-only)
 
----
+`sdlc_engine/security/unicode_scan.py` inspects up to 500 project `.py` files for mixed line
+endings, C0/C1 control characters, bidirectional controls and replacement characters.
 
-## Auto-Fix Strategy
+These findings **never** change `unicode_check`. No repair path exists for them, so failing on
+them would only exhaust the retry budget.
 
-| Method | Priority | Approach |
-|--------|----------|----------|
-| `reconfigure()` | 1st | Direct encoding change (Python 3.7+) |
-| `TextIOWrapper` | 2nd | Buffer wrapping (older Python) |
+## 4. Success criteria
 
----
+- `unicode_check` is `True` when at least one stream is UTF-8, or the platform is not Windows.
+- `unicode_check` is never `True` on Windows when no stream could be configured.
 
-## Success Criteria
+## 5. Failure handling
 
-- `sys.stdout.encoding` returns `'utf-8'` (case-insensitive)
-- `sys.stderr.encoding` returns `'utf-8'` (case-insensitive)
+- Failure sets `unicode_check=False` and `unicode_check_error`; the user chooses auto-fix or skip.
+- Retries are bounded by `MAX_PREFLIGHT_ATTEMPTS` and restart at the first Level 0 node.
+- The auto-fixer writes only to regular files inside the project root that are not reached
+  through a symlink or junction. A refused target is reported in `preflight_fix_errors`.
 
----
+## 6. State output
 
-## Failure Handling
-
-- If both methods fail, mark check as FAIL
-- Log error with method attempted and exception details
-- Do NOT crash pipeline - allow user to decide (skip or retry)
-
----
-
-## State Output
-
-| Field | Value |
-|-------|-------|
-| `unicode_check` | "PASS" or "FAIL" |
+| Field | Type |
+|-------|------|
+| `unicode_check` | bool |
+| `unicode_check_error` | str or None |
+| `unicode_stdout_encoding`, `unicode_stderr_encoding`, `unicode_errors_policy` | str |
+| `unicode_lossy_substitutions`, `unicode_mixed_line_endings` | list of relative paths |
+| `unicode_control_char_files`, `unicode_bidi_files` | list of relative paths |

@@ -45,6 +45,9 @@ Usage:
     state[StepKeys.REVIEW_PASSED] = True
 """
 
+MAX_PREFLIGHT_ATTEMPTS = 3
+"""Retry bound for the Level 0 guard. Lives in routing so routes need not import security."""
+
 
 class StepKeys:
     """Constants for flow state dictionary keys."""
@@ -83,6 +86,13 @@ class StepKeys:
     PREFLIGHT_GUARD_ERRORS = "preflight_guard_errors"
     ENCODING_NONASCII_FILES = "encoding_nonascii_files"
     UNICODE_CHECK = "unicode_check"
+    UNICODE_STDOUT_ENCODING = "unicode_stdout_encoding"
+    UNICODE_STDERR_ENCODING = "unicode_stderr_encoding"
+    UNICODE_ERRORS_POLICY = "unicode_errors_policy"
+    UNICODE_LOSSY_SUBSTITUTIONS = "unicode_lossy_substitutions"
+    UNICODE_MIXED_LINE_ENDINGS = "unicode_mixed_line_endings"
+    UNICODE_CONTROL_CHAR_FILES = "unicode_control_char_files"
+    UNICODE_BIDI_FILES = "unicode_bidi_files"
     ENCODING_CHECK = "encoding_check"
     ENCODING_CHECK_ERROR = "encoding_check_error"
     ENCODING_BOM_FILES = "encoding_bom_files"

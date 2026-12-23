@@ -13,21 +13,23 @@ import ast
 import io
 import logging
 import os
-from pathlib import Path
 import sys
 import threading
 import tokenize
-from typing import Any, List, Tuple
 import uuid
+from pathlib import Path
+from typing import Any, List, Optional, Tuple
 
+from sdlc_engine.console_bootstrap import ensure_utf8_console
 from sdlc_engine.routing.flow_state import FlowState
 from sdlc_engine.security.encoding_scan import (
+    _PROTECTED_TOKEN_NAMES,
     DISRUPTIVE_CONFUSABLES,
     UTF8_BOM,
-    _PROTECTED_TOKEN_NAMES,
     scan_file,
     scan_project_encodings,
 )
+from sdlc_engine.security.scan_utils import is_within
 from sdlc_engine.session.backup_manager import BackupManager
 from sdlc_engine.shared.logging.error_logger import ErrorLogger
 
@@ -297,6 +299,72 @@ def _normalize_disruptive_syntax(source: str) -> str:
     return "".join(out_lines)
 
 
+def _is_link(path: str) -> bool:
+    """Report whether ``path`` is a symlink or a Windows junction.
+
+    Other reparse points, such as cloud-storage placeholders, are ordinary files
+    for this purpose and are not treated as links.
+
+    Args:
+        path: Filesystem path to test.
+
+    Returns:
+        bool: True when writing through ``path`` could land somewhere else.
+    """
+    if os.path.islink(path):
+        return True
+    try:
+        tag = getattr(os.lstat(path), "st_reparse_tag", 0)
+    except OSError:
+        return False
+    return tag == 0xA0000003
+
+
+def _resolve_in_root(file_str: str, project_root: Path, fix_errors: List[str]) -> Optional[Path]:
+    """Turn a path taken from flow state into a path that is safe to write.
+
+    This is the only constructor of writable paths in this module. A target
+    outside the root, reached through a link, or not a regular file is refused
+    and reported. A missing file is skipped without an error.
+
+    Args:
+        file_str: Relative or absolute path recorded by a scan.
+        project_root: Directory the target must stay inside.
+        fix_errors: Receives one message for each refused target.
+
+    Returns:
+        Optional[Path]: The writable path, or None when it must not be touched.
+    """
+    target = Path(file_str)
+    if not target.is_absolute():
+        target = project_root / target
+
+    reason = None
+    if not is_within(project_root, target):
+        reason = "outside the project root"
+    else:
+        root_abs = os.path.abspath(project_root)
+        current = os.path.abspath(target)
+        while os.path.normcase(current) != os.path.normcase(root_abs):
+            parent = os.path.dirname(current)
+            if parent == current or _is_link(current):
+                reason = "reached through a link or a non-canonical root path"
+                break
+            current = parent
+
+    if reason is None:
+        if not target.exists():
+            return None
+        if not target.is_file():
+            reason = "not a regular file"
+
+    if reason is None:
+        return target
+    _logger.error("auto-fix refused a target", extra={"file": target.name, "reason": reason})
+    fix_errors.append(f"Refused to modify {target.name}: {reason}")
+    return None
+
+
 def _safe_rel_path(file_path: Path, root: Path) -> str:
     """Safely return POSIX relative path string without flattening to filename.
 
@@ -424,16 +492,12 @@ def ask_preflight_guard_fix(state: FlowState) -> dict:
             attempt,
             MAX_PREFLIGHT_ATTEMPTS,
         )
-        _logger.warning(
-            "[LEVEL 0 (PRE-FLIGHT SANITY GUARD)] Continuing to Level 1 despite unresolved checks..."
-        )
+        _logger.warning("[LEVEL 0 (PRE-FLIGHT SANITY GUARD)] Continuing to Level 1 despite unresolved checks...")
         if sys.stdout.isatty():
             sys.stdout.write(
                 f"\n[LEVEL 0 (PRE-FLIGHT SANITY GUARD)] [ERROR] FATAL: MAX ATTEMPTS REACHED ({attempt}/{MAX_PREFLIGHT_ATTEMPTS})\n"
             )
-            sys.stdout.write(
-                "[LEVEL 0 (PRE-FLIGHT SANITY GUARD)] Continuing to Level 1 despite unresolved checks...\n"
-            )
+            sys.stdout.write("[LEVEL 0 (PRE-FLIGHT SANITY GUARD)] Continuing to Level 1 despite unresolved checks...\n")
 
         logger and logger.log_error(
             "Level 0 (Pre-Flight Sanity Guard)",
@@ -468,15 +532,21 @@ def ask_preflight_guard_fix(state: FlowState) -> dict:
         if bom_files:
             sample = ", ".join(bom_files[:3])
             suffix = f" ... and {len(bom_files) - 3} more" if len(bom_files) > 3 else ""
-            encoding_lines.append(f"         * UTF-8 BOM headers ({len(bom_files)} files, auto-fixable): {sample}{suffix}")
+            encoding_lines.append(
+                f"         * UTF-8 BOM headers ({len(bom_files)} files, auto-fixable): {sample}{suffix}"
+            )
         if disruptive_files:
             sample = ", ".join(disruptive_files[:3])
             suffix = f" ... and {len(disruptive_files) - 3} more" if len(disruptive_files) > 3 else ""
-            encoding_lines.append(f"         * Disruptive syntax tokens ({len(disruptive_files)} files, auto-fixable): {sample}{suffix}")
+            encoding_lines.append(
+                f"         * Disruptive syntax tokens ({len(disruptive_files)} files, auto-fixable): {sample}{suffix}"
+            )
         if non_utf8_files:
             sample = ", ".join(non_utf8_files[:3])
             suffix = f" ... and {len(non_utf8_files) - 3} more" if len(non_utf8_files) > 3 else ""
-            encoding_lines.append(f"         * Corrupt/binary/null bytes ({len(non_utf8_files)} files, MANUAL REVIEW REQUIRED): {sample}{suffix}")
+            encoding_lines.append(
+                f"         * Corrupt/binary/null bytes ({len(non_utf8_files)} files, MANUAL REVIEW REQUIRED): {sample}{suffix}"
+            )
         failed_checks.append("\n".join(encoding_lines))
     else:
         failed_checks.append("  [PASS] Strict UTF-8 & Token Cleanliness: PASS")
@@ -571,7 +641,6 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
         dict: Updated FlowState mapping with applied remediation details, error logs,
             retry status, and synchronized encoding integrity state keys.
     """
-    import io
 
     session_id = state.get("session_id")
     backup_base_dir = state.get("backup_base_dir")
@@ -589,25 +658,14 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
     encoding_check_error = state.get("encoding_check_error")
 
     if not state.get("unicode_check") and sys.platform == "win32":
-        try:
-            if hasattr(sys.stdout, "reconfigure"):
-                sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-            elif hasattr(sys.stdout, "buffer"):
-                sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-
-            if hasattr(sys.stderr, "reconfigure"):
-                sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-            elif hasattr(sys.stderr, "buffer"):
-                sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
-
+        console = ensure_utf8_console()
+        if console.supported:
             fixed_issues.append("[FIXED] Unicode UTF-8 encoding reconfigured")
-            logger and logger.log_validation_result("Level 0 (Pre-Flight Sanity Guard)", "Unicode UTF-8 Fix", True)
-        except Exception as e:
-            error_msg = f"Could not fix Unicode: {e}"
-            fix_errors.append(error_msg)
-            logger and logger.log_error(
-                "Level 0 (Pre-Flight Sanity Guard)", str(e), severity="ERROR", error_type="UnicodeError"
-            )
+        else:
+            fix_errors.append(f"Could not fix Unicode: {console.detail}")
+        logger and logger.log_validation_result(
+            "Level 0 (Pre-Flight Sanity Guard)", "Unicode UTF-8 Fix", console.supported
+        )
 
     if not state.get("encoding_check"):
         try:
@@ -630,9 +688,8 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
             fixed_disruptive_files = []
 
             for bom_file_str in bom_targets:
-                target_p = Path(bom_file_str)
-                py_file = target_p if target_p.is_absolute() else (project_root / target_p)
-                if not py_file.exists():
+                py_file = _resolve_in_root(bom_file_str, project_root, fix_errors)
+                if py_file is None:
                     continue
 
                 rel_path = _safe_rel_path(py_file, project_root)
@@ -654,12 +711,10 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                                 "Backup failed for %s, skipping BOM fix (fail-closed)",
                                 py_file,
                             )
-                            fix_errors.append(
-                                f"Backup failed for {py_file.name}, auto-fix aborted"
-                            )
+                            fix_errors.append(f"Backup failed for {py_file.name}, auto-fix aborted")
                             continue
 
-                    stripped_bytes = original_bytes[len(UTF8_BOM):]
+                    stripped_bytes = original_bytes[len(UTF8_BOM) :]
                     _atomic_write_bytes(py_file, stripped_bytes)
 
                     post_scan = scan_file(py_file, project_root=project_root)
@@ -687,9 +742,7 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                             backup.restore_file(str(py_file), "Level 0 (Pre-Flight Sanity Guard)")
                         else:
                             _atomic_write_bytes(py_file, original_bytes)
-                        fix_errors.append(
-                            f"BOM fix validation failed for {py_file.name}, file restored"
-                        )
+                        fix_errors.append(f"BOM fix validation failed for {py_file.name}, file restored")
                         logger and logger.log_error(
                             "Level 0 (Pre-Flight Sanity Guard)",
                             f"BOM validation failed for {py_file.name}",
@@ -718,9 +771,8 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                 )
 
             for dis_file_str in disruptive_targets:
-                target_p = Path(dis_file_str)
-                py_file = target_p if target_p.is_absolute() else (project_root / target_p)
-                if not py_file.exists():
+                py_file = _resolve_in_root(dis_file_str, project_root, fix_errors)
+                if py_file is None:
                     continue
 
                 rel_path = _safe_rel_path(py_file, project_root)
@@ -748,9 +800,7 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                                 "Backup failed for %s, skipping disruptive fix (fail-closed)",
                                 py_file,
                             )
-                            fix_errors.append(
-                                f"Backup failed for {py_file.name}, auto-fix aborted"
-                            )
+                            fix_errors.append(f"Backup failed for {py_file.name}, auto-fix aborted")
                             continue
 
                     _atomic_write_text(py_file, normalized, encoding="utf-8")
@@ -787,9 +837,7 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                             backup.restore_file(str(py_file), "Level 0 (Pre-Flight Sanity Guard)")
                         else:
                             _atomic_write_bytes(py_file, original_bytes)
-                        fix_errors.append(
-                            f"Syntax validation failed for {py_file.name}, file restored"
-                        )
+                        fix_errors.append(f"Syntax validation failed for {py_file.name}, file restored")
                         logger and logger.log_error(
                             "Level 0 (Pre-Flight Sanity Guard)",
                             f"Syntax validation failed for {py_file.name}",
@@ -818,11 +866,10 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                 )
 
             for non_utf8_str in non_utf8_targets:
-                target_p = Path(non_utf8_str)
-                py_file = target_p if target_p.is_absolute() else (project_root / target_p)
-                rel_path = _safe_rel_path(py_file, project_root)
+                rel_path = _safe_rel_path(project_root / non_utf8_str, project_root)
+                py_file = _resolve_in_root(non_utf8_str, project_root, fix_errors)
                 diagnostic_desc = "Corrupt non-UTF-8 sequence or null byte"
-                if py_file.exists():
+                if py_file is not None:
                     try:
                         diag_scan = scan_file(py_file, project_root=project_root)
                         for v in diag_scan.violations:
@@ -833,9 +880,7 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                                 break
                     except Exception:
                         pass
-                fix_errors.append(
-                    f"Non-UTF-8 corrupt file requires MANUAL review: {rel_path} ({diagnostic_desc})"
-                )
+                fix_errors.append(f"Non-UTF-8 corrupt file requires MANUAL review: {rel_path} ({diagnostic_desc})")
                 logger and logger.log_error(
                     "Level 0 (Pre-Flight Sanity Guard)",
                     f"Corrupt/non-UTF-8 file cannot be auto-fixed: {rel_path} ({diagnostic_desc})",
@@ -858,11 +903,7 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
             ]
             remaining_non_utf8 = list(non_utf8_targets)
 
-            encoding_check = (
-                len(remaining_bom) == 0
-                and len(remaining_disruptive) == 0
-                and len(remaining_non_utf8) == 0
-            )
+            encoding_check = len(remaining_bom) == 0 and len(remaining_disruptive) == 0 and len(remaining_non_utf8) == 0
 
             error_parts = []
             if remaining_bom:
@@ -872,11 +913,15 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
             if remaining_non_utf8:
                 sample = ", ".join(remaining_non_utf8[:3])
                 suffix = f" ... and {len(remaining_non_utf8) - 3} more" if len(remaining_non_utf8) > 3 else ""
-                error_parts.append(f"Corrupt/non-UTF-8/null bytes in {len(remaining_non_utf8)} file(s): {sample}{suffix}")
+                error_parts.append(
+                    f"Corrupt/non-UTF-8/null bytes in {len(remaining_non_utf8)} file(s): {sample}{suffix}"
+                )
             if remaining_disruptive:
                 sample = ", ".join(remaining_disruptive[:3])
                 suffix = f" ... and {len(remaining_disruptive) - 3} more" if len(remaining_disruptive) > 3 else ""
-                error_parts.append(f"Disruptive syntax characters in {len(remaining_disruptive)} file(s): {sample}{suffix}")
+                error_parts.append(
+                    f"Disruptive syntax characters in {len(remaining_disruptive)} file(s): {sample}{suffix}"
+                )
 
             encoding_check_error = "; ".join(error_parts) if error_parts else None
 
@@ -893,12 +938,10 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
         try:
             import re as _re_fix
 
-            from sdlc_engine.security.path_scan import (
-                DRIVE_PATH_RE as _DRIVE_PATH_RE,
-                get_docstring_spans as _get_docstring_spans,
-                has_drive_path as _has_drive_path,
-                is_drive_path_match as _is_drive_path_match,
-            )
+            from sdlc_engine.security.path_scan import DRIVE_PATH_RE as _DRIVE_PATH_RE
+            from sdlc_engine.security.path_scan import get_docstring_spans as _get_docstring_spans
+            from sdlc_engine.security.path_scan import has_drive_path as _has_drive_path
+            from sdlc_engine.security.path_scan import is_drive_path_match as _is_drive_path_match
             from sdlc_engine.security.preflight_nodes import _iter_project_py_files
 
             project_root = Path(state.get("project_root", "."))
@@ -907,14 +950,11 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
 
             violating_files = state.get("windows_path_violating_files")
             if violating_files is not None and isinstance(violating_files, list):
-                _fix_files = []
-                for f in violating_files:
-                    p = Path(f)
-                    target_p = p if p.is_absolute() else (project_root / p)
-                    if target_p.exists():
-                        _fix_files.append(target_p)
+                candidates = violating_files
             else:
-                _fix_files = list(_iter_project_py_files(project_root, cap=500))
+                candidates = [str(p.absolute()) for p in _iter_project_py_files(project_root, cap=500)]
+            resolved = (_resolve_in_root(f, project_root, fix_errors) for f in candidates)
+            _fix_files = [p for p in resolved if p is not None]
             for py_file in _fix_files:
                 try:
                     try:
@@ -966,9 +1006,7 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                             _atomic_write_text(py_file, content, encoding="utf-8")
 
                             if backup:
-                                if backup.validate_file_integrity(
-                                    str(py_file), "Level 0 (Pre-Flight Sanity Guard)"
-                                ):
+                                if backup.validate_file_integrity(str(py_file), "Level 0 (Pre-Flight Sanity Guard)"):
                                     fixed_files.append(_safe_rel_path(py_file, project_root))
                                     logger and logger.log_validation_result(
                                         "Level 0 (Pre-Flight Sanity Guard)", f"Path fix: {py_file.name}", True

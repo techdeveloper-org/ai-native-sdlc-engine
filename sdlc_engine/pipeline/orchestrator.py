@@ -71,7 +71,6 @@ try:
 except ImportError:
     _LANGGRAPH_AVAILABLE = False
 
-from .checkpointer import CheckpointerManager
 from sdlc_engine.context import (
     cleanup_level1_memory,
     level1_merge_node,
@@ -79,7 +78,19 @@ from sdlc_engine.context import (
     node_context_loader,
     node_session_loader,
 )
-from sdlc_engine.shared.logging.logger_factory import get_logger
+
+# Runtime Verification wrapping: verify_node reads ENABLE_RUNTIME_VERIFICATION at
+# decoration time and returns the original function unchanged when it is "0"
+# (default), so these wrappers add zero overhead unless verification is enabled.
+from sdlc_engine.quality.runtime_verification.decorators import verify_node
+from sdlc_engine.quality.runtime_verification.node_contracts import PRE_ANALYSIS_CONTRACT, STEP1_CONTRACT
+
+# Level -1 routing functions (canonical definitions live in routing/)
+from sdlc_engine.routing import (
+    route_after_preflight_guard,
+    route_after_preflight_guard_user_choice,
+    route_after_step5_review,
+)
 from sdlc_engine.routing.flow_state import FlowState, StepKeys, WorkflowContextOptimizer
 from sdlc_engine.security import (
     ask_preflight_guard_fix,
@@ -89,15 +100,10 @@ from sdlc_engine.security import (
     node_windows_path_check,
     preflight_guard_merge_node,
 )
+from sdlc_engine.shared.logging.logger_factory import get_logger
+from sdlc_engine.standards.integration import apply_standards_at_step
 
-# Level -1 routing functions (canonical definitions live in routing/)
-from sdlc_engine.routing import route_after_preflight_guard, route_after_preflight_guard_user_choice, route_after_step5_review
-
-# Runtime Verification wrapping: verify_node reads ENABLE_RUNTIME_VERIFICATION at
-# decoration time and returns the original function unchanged when it is "0"
-# (default), so these wrappers add zero overhead unless verification is enabled.
-from sdlc_engine.quality.runtime_verification.decorators import verify_node
-from sdlc_engine.quality.runtime_verification.node_contracts import PRE_ANALYSIS_CONTRACT, STEP1_CONTRACT
+from .checkpointer import CheckpointerManager
 from .subgraph import (
     orchestration_pre_analysis_node,
     route_pre_analysis,
@@ -113,7 +119,6 @@ from .subgraph import (
     step7_docs_update_node,
     step8_final_summary_node,
 )
-from sdlc_engine.standards.integration import apply_standards_at_step
 
 logger = get_logger(__name__)
 
@@ -594,10 +599,10 @@ def create_flow_graph(hook_mode: bool = False):
     graph.add_node("preflight_guard_merge", preflight_guard_merge_node)
 
     # Sequential: START -> unicode -> encoding -> windows -> merge
-    graph.add_edge(START, "preflight_guard_unicode")
-    graph.add_edge("preflight_guard_unicode", "preflight_guard_encoding")
-    graph.add_edge("preflight_guard_encoding", "preflight_guard_windows")
-    graph.add_edge("preflight_guard_windows", "preflight_guard_merge")
+    graph.add_edge(START, "preflight_guard_windows")
+    graph.add_edge("preflight_guard_windows", "preflight_guard_encoding")
+    graph.add_edge("preflight_guard_encoding", "preflight_guard_unicode")
+    graph.add_edge("preflight_guard_unicode", "preflight_guard_merge")
 
     # Add interactive nodes for Level -1 failure handling
     graph.add_node("ask_preflight_guard_fix", ask_preflight_guard_fix)
@@ -624,7 +629,7 @@ def create_flow_graph(hook_mode: bool = False):
     )
 
     # After fix attempt, always retry Level -1 checks from start
-    graph.add_edge("fix_preflight_guard", "preflight_guard_unicode")
+    graph.add_edge("fix_preflight_guard", "preflight_guard_windows")
 
     # ========================================================================
     # LEVEL 1: CONTEXT SYNC (CORRECTED FLOW)

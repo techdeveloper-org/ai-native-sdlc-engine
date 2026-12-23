@@ -1,9 +1,9 @@
 # AI-Native SDLC Engine - Project Context
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.1.1
+**Version:** 2.2.0
 **Type:** LangGraph Orchestration Pipeline with Call Graph Intelligence + Template Fast-Path
-**Last Updated:** 2026-11-14
+**Last Updated:** 2026-12-23
 
 ---
 
@@ -35,7 +35,7 @@ scheme -- numbers are kept as a wire-level ordering convenience, but every level
 carries a purpose-revealing name; see "Latest Execution Insight" below for the rename rationale):
 
 ```
-Level 0: Pre-Flight Sanity Guard (3 checks: Unicode, encoding, paths)
+Level 0: Pre-Flight Sanity Guard (3 checks in order: paths, encoding, Unicode)
     |     Package: sdlc_engine/security/
     |
 Level 1: Session & Context Synchronization (session + parallel [complexity, context] -> merge)
@@ -205,6 +205,7 @@ unversioned: if that machine is lost, so are they.
 | SonarQube Package | sdlc_engine/sonarqube/ | Facade: api_client, lightweight, aggregator, auto_fixer |
 | Integrations Package | sdlc_engine/integrations/ | Abstract Factory + Lifecycle: GitHub/Jira/Figma/Jenkins |
 | Level 0 | sdlc_engine/security/ | Pre-Flight Sanity Guard -- auto-fix enforcement (canonical) |
+| Console Bootstrap | sdlc_engine/console_bootstrap.py | The only UTF-8 stream setup; imports nothing from the engine [v2.2.0] |
 | Level 1 | sdlc_engine/context/ | Session & Context Synchronization (canonical). Outputs: `complexity_score` [1-10] (simple heuristic), `combined_complexity_score` [1-25] (simple x 0.3 + graph x 0.7 after linear scaling). **Note: `combined_complexity_score` is on a 1-25 scale -- do NOT treat it as 1-10.** |
 | Standards (non-numbered) | ~/.claude/rules/ (the only copy; no repo docs/standards/) + sdlc_engine/standards/ (selector + library_adapter) | Standards policies (.md files, no pipeline nodes) -- always-on, loaded from disk; retired from the level count since it has never had pipeline nodes |
 | Level 2 | sdlc_engine/pipeline/subgraph.py | SDLC Execution Core -- 9-step active execution (Steps 0-8) -- ACTIVE (nodes in sdlc_engine/nodes/) |
@@ -490,7 +491,7 @@ See environment variables in `.env.example`:
 
 ---
 
-**Last Updated:** 2026-11-14
+**Last Updated:** 2026-12-23
 
 
 <!-- execution-insight- -->

@@ -23,29 +23,18 @@ Classes:
     ImportManager: Static utility class for loading remote and local resources.
 """
 
-# Fix encoding for Windows console
-import sys
-
-if sys.stdout.encoding != "utf-8":
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except AttributeError:
-        import io
-
-        sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
-if sys.stderr.encoding != "utf-8":
-    try:
-        sys.stderr.reconfigure(encoding="utf-8")
-    except AttributeError:
-        import io
-
-        sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8")
-
 import logging
 import os
+
+# Fix encoding for Windows console
+import sys
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, Optional
+
+from sdlc_engine.console_bootstrap import ensure_utf8_console
+
+ensure_utf8_console()
 
 logger = logging.getLogger(__name__)
 

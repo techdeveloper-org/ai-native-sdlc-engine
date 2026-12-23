@@ -5,11 +5,10 @@ This package provides a StateGraph-based orchestration engine with parallel,
 conditional execution, quality gates, and automated software development lifecycle capabilities.
 """
 
+import sys
 from typing import Any
 
-import sys
-
-__version__ = "2.1.1"
+__version__ = "2.2.0"
 
 # Bind compatibility aliases into sys.modules
 _SUBMODULE_MAP = {
@@ -62,6 +61,7 @@ _SUBMODULE_MAP = {
 for _alias, _target in _SUBMODULE_MAP.items():
     try:
         import importlib
+
         _mod = importlib.import_module(_target)
         sys.modules.setdefault(f"sdlc_engine.{_alias}", _mod)
         globals()[_alias] = _mod
