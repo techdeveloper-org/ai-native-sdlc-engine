@@ -2,12 +2,14 @@
 
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 from unittest import mock
 
 import pytest
 from langgraph.graph import END, START, StateGraph
 
+from sdlc_engine.pipeline import checkpointer
 from sdlc_engine.pipeline.orchestrator import create_flow_graph, create_initial_state
 from sdlc_engine.routing.state_definition import FlowState
 from sdlc_engine.security import preflight_recovery
@@ -201,7 +203,7 @@ def test_read_only_file_gets_one_fix_pass_in_the_graph(tmp_path: Path) -> None:
     visited = []
     try:
         state = {"project_root": str(tmp_path), "session_id": "S-3"}
-        config = {"configurable": {"thread_id": "read-only"}, "recursion_limit": 60}
+        config = {"configurable": {"thread_id": uuid.uuid4().hex}, "recursion_limit": 60}
         with mock.patch.object(preflight_recovery, "_atomic_write_bytes", side_effect=PermissionError("locked")):
             for event in create_flow_graph().stream(state, config, stream_mode="updates"):
                 node = next(iter(event))
@@ -217,3 +219,41 @@ def test_a_new_run_starts_with_clean_retry_state() -> None:
     """A saved state from an earlier run must not suppress the next fix pass."""
     state = create_initial_state("S-4", ".", "m")
     assert (state["preflight_no_progress"], state["preflight_retry_count"]) == (False, 0)
+
+
+def test_sqlite_saver_is_an_instance_not_a_context_manager(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The saver is built from a connection, never from from_conn_string.
+
+    Args:
+        tmp_path: Temporary directory.
+        monkeypatch: Pytest patcher.
+    """
+
+    class FakeSaver:
+        """Stand-in with the same two constructors as SqliteSaver."""
+
+        def __init__(self, conn) -> None:
+            """Keep the connection.
+
+            Args:
+                conn: Database connection.
+            """
+            self.conn = conn
+
+        @classmethod
+        def from_conn_string(cls, _path: str) -> None:
+            """Fail if used.
+
+            Args:
+                _path: Ignored.
+
+            Raises:
+                AssertionError: Always.
+            """
+            raise AssertionError("from_conn_string returns a context manager")
+
+    monkeypatch.setattr(checkpointer, "_SqliteSaverClass", FakeSaver)
+    monkeypatch.setattr(checkpointer, "_SQLITE_SAVER_AVAILABLE", True)
+    saver = checkpointer._create_sqlite_saver(str(tmp_path / "db.sqlite"))
+    assert saver.conn.execute("select 1").fetchone() == (1,)
+    saver.conn.close()

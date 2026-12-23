@@ -65,15 +65,24 @@ _LANGGRAPH_AVAILABLE = _MEMORY_SAVER_AVAILABLE
 
 
 def _create_sqlite_saver(db_path: str):
-    """Create SqliteSaver with correct API for installed version."""
+    """Create a SqliteSaver over its own connection.
+
+    ``SqliteSaver.from_conn_string`` returns a context manager, not a saver, so
+    the saver is built from a connection that lives as long as the graph does.
+
+    Args:
+        db_path: Path to the SQLite database file.
+
+    Returns:
+        SqliteSaver: A saver usable by ``graph.compile``.
+
+    Raises:
+        ImportError: When langgraph-checkpoint-sqlite is not installed.
+    """
     if not _SQLITE_SAVER_AVAILABLE or _SqliteSaverClass is None:
         raise ImportError("langgraph-checkpoint-sqlite not installed")
 
-    # Try from_conn_string first (newer API), then direct constructor
-    if hasattr(_SqliteSaverClass, "from_conn_string"):
-        return _SqliteSaverClass.from_conn_string(db_path)
-    else:
-        return _SqliteSaverClass(db_path)
+    return _SqliteSaverClass(sqlite3.connect(db_path, check_same_thread=False))
 
 
 class CheckpointerManager:
