@@ -13,11 +13,12 @@ import sys
 from pathlib import Path
 
 try:
-    from sdlc_engine.shared.state.flow_state import FlowState
+    from sdlc_engine.routing.flow_state import FlowState
 except ImportError:
     FlowState = dict  # type: ignore[misc,assignment]
 
 from sdlc_engine.shared.logging.logger_factory import get_logger
+
 from .helpers import _LEVEL1_TELEMETRY_DIR, _load_architecture_script, _time_mod, write_level_log
 
 logger = get_logger(__name__)
@@ -189,4 +190,3 @@ def cleanup_level1_memory(state):
     }
     cleanup.update(_context_monitor_result)
     return cleanup
-

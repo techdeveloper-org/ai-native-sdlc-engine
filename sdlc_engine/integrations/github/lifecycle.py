@@ -19,14 +19,7 @@ from loguru import logger
 
 from sdlc_engine.pipeline.builders import IssueBodyBuilder, PRBodyBuilder
 from sdlc_engine.session.git_operations import GitOperations
-from .facade import GitHubFacade
-from .merge_validation import (
-    detect_git_conflict_markers,
-    detect_project_type_for_validation,
-    test_merge_locally,
-    validate_project_after_merge,
-)
-from .operation_router import GitHubOperationRouter
+
 from .code_review import (
     analyze_diff_for_issues,
     check_docker_best_practices,
@@ -37,6 +30,14 @@ from .code_review import (
     run_code_review,
     run_simplify_review,
 )
+from .facade import GitHubFacade
+from .merge_validation import (
+    detect_git_conflict_markers,
+    detect_project_type_for_validation,
+    test_merge_locally,
+    validate_project_after_merge,
+)
+from .operation_router import GitHubOperationRouter
 
 
 # Lazy import helpers - avoids circular dependencies at module level
@@ -62,30 +63,24 @@ def _get_conflict_resolver(session_dir: str):
         return None
 
 
-# Import retry helper from remaining steps module (shared utility)
-try:
-    from .remaining_steps import _llm_call_with_retry
-except ImportError:
-    # Fallback: define inline if import fails
-    def _llm_call_with_retry(call_fn, step_name="LLM", max_retries=3):  # type: ignore
-        last_exc = None
-        delays = [1.0, 2.0, 4.0, 8.0]
-        for attempt in range(max_retries + 1):
-            try:
-                return call_fn()
-            except Exception as exc:
-                last_exc = exc
-                err_lower = str(exc).lower()
-                is_retryable = any(
-                    kw in err_lower for kw in ("timeout", "connection", "rate_limit", "503", "overloaded")
-                )
-                if not is_retryable or attempt >= max_retries:
-                    raise
-                delay = delays[min(attempt, len(delays) - 1)]
-                logger.warning(f"[{step_name}] LLM retry {attempt+1}/{max_retries} in {delay}s: {exc}")
-                time.sleep(delay)
-        if last_exc:
-            raise last_exc
+def _llm_call_with_retry(call_fn, step_name="LLM", max_retries=3):
+    """Call an LLM, retrying transient failures with increasing delays."""
+    last_exc = None
+    delays = [1.0, 2.0, 4.0, 8.0]
+    for attempt in range(max_retries + 1):
+        try:
+            return call_fn()
+        except Exception as exc:
+            last_exc = exc
+            err_lower = str(exc).lower()
+            is_retryable = any(kw in err_lower for kw in ("timeout", "connection", "rate_limit", "503", "overloaded"))
+            if not is_retryable or attempt >= max_retries:
+                raise
+            delay = delays[min(attempt, len(delays) - 1)]
+            logger.warning(f"[{step_name}] LLM retry {attempt+1}/{max_retries} in {delay}s: {exc}")
+            time.sleep(delay)
+    if last_exc:
+        raise last_exc
 
 
 class Level3GitHubWorkflow:

@@ -29,7 +29,7 @@ Path Standard:
 Priority chain for data directory:
     0. CLAUDE_WORKFLOW_ENGINE_DATA_DIR environment variable (set by IDE launcher)
     1. ~/.claude/memory/ (present when Claude Memory System is installed)
-    2. ./data/ within the project root (portable/standalone mode)
+    2. <framework home>/data/ (standalone mode)
 
 Module-level singletons:
     path_resolver (PathResolver): Global shared instance.
@@ -112,7 +112,7 @@ class PathResolver:
     Chooses the base data directory according to the following priority:
     0. CLAUDE_WORKFLOW_ENGINE_DATA_DIR env var (IDE launcher override)
     1. ~/.claude/memory/ if it exists (Claude Memory System installed)
-    2. <project_root>/data/ (portable standalone mode)
+    2. <framework home>/data/ (standalone mode; never the install directory)
 
     Attributes:
         project_root (Path): Absolute path to the project root (parent of src/).
@@ -124,7 +124,7 @@ class PathResolver:
 
     def __init__(self):
         """Initialize PathResolver and resolve the operating mode and base_dir."""
-        self.project_root = Path(__file__).parent.parent.parent
+        self.project_root = Path(__file__).resolve().parents[3]
 
         # ---- Framework Home (Universal: SDLC_HOME > CLAUDE_HOME > ~/.sdlc > ~/.claude) ----
         claude_default = Path.home() / ".claude"
@@ -156,7 +156,7 @@ class PathResolver:
             self.has_global_memory = True
         # Priority 2: Local ./data/
         else:
-            self.base_dir = self.project_root / "data"
+            self.base_dir = self.sdlc_home / "data"
             self.mode = "LOCAL"
             self.has_global_memory = False
             self._ensure_local_structure()
@@ -192,8 +192,12 @@ class PathResolver:
         return self.base_dir / "logs"
 
     def get_session_logs_dir(self):
-        """Get per-session logs directory (flow-trace.json, etc.)."""
-        return self.base_dir / "logs" / "sessions"
+        """Get per-session logs directory (flow-trace.json, etc.).
+
+        Under the logs root, or under the data directory when an IDE sets one.
+        """
+        root = self.base_dir / "logs" if self.mode == "IDE" else self.logs_root
+        return root / "sessions"
 
     def get_config_dir(self):
         """Get config directory."""

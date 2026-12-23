@@ -570,10 +570,7 @@ def run_fix_loop(
     try:
         from . import sonarqube_scanner as _scanner
     except ImportError:
-        try:
-            from sdlc_engine import sonarqube_scanner as _scanner  # type: ignore[no-redef]
-        except ImportError:
-            _scanner = None  # type: ignore[assignment]
+        _scanner = None  # type: ignore[assignment]
 
     result: Dict[str, Any] = {
         "iterations": 0,

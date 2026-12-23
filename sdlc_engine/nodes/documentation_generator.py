@@ -13,10 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 try:
-    import sys as _sys
-
-    _sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "src"))
-    from utils.path_resolver import get_session_logs_dir
+    from sdlc_engine.shared.utils.path_resolver import get_session_logs_dir
 
     _DOC_SESSION_LOGS_DIR = get_session_logs_dir()
 except ImportError:

@@ -25,10 +25,7 @@ try:
     _AGENTS_DIR = get_agents_dir()
 except ImportError:
     try:
-        import sys as _sys
-
-        _sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "src"))
-        from utils.path_resolver import get_agents_dir, get_skills_dir
+        from sdlc_engine.shared.utils.path_resolver import get_agents_dir, get_skills_dir
 
         _SKILLS_DIR = get_skills_dir()
         _AGENTS_DIR = get_agents_dir()
@@ -39,8 +36,8 @@ except ImportError:
 
 # Optional performance modules (gracefully degraded if unavailable)
 try:
-    from sdlc_engine.session.cache_system import cached_skill_load, get_pipeline_cache
     from sdlc_engine.parallel_executor import parallel_load_all_agents
+    from sdlc_engine.session.cache_system import cached_skill_load, get_pipeline_cache
 
     _PERF_AVAILABLE = True
 except ImportError:

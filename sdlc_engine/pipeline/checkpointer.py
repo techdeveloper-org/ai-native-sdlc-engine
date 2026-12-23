@@ -15,10 +15,7 @@ from pathlib import Path
 from typing import Optional
 
 try:
-    import sys as _sys
-
-    _sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-    from utils.path_resolver import get_claude_home
+    from sdlc_engine.shared.utils.path_resolver import get_claude_home
 
     _CHECKPOINTER_DATA_DIR = get_claude_home() / "memory"
 except ImportError:

@@ -21,8 +21,7 @@ import sys
 from pathlib import Path
 
 try:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-    from utils.path_resolver import display_path
+    from sdlc_engine.shared.utils.path_resolver import display_path
 except ImportError:
 
     def display_path(*parts):
@@ -196,7 +195,9 @@ def cmd_health(args):
         checks.append(("LLM: claude_cli", "not on PATH (optional)", False))
 
     has_any_llm = bool(gemini_key or anthropic_key or openai_key or claude_path)
-    checks.append(("LLM: Universal Engine Ready", "ready" if has_any_llm else "no LLM provider configured", has_any_llm))
+    checks.append(
+        ("LLM: Universal Engine Ready", "ready" if has_any_llm else "no LLM provider configured", has_any_llm)
+    )
 
     # Environment variables
     for var, required in [

@@ -10,11 +10,12 @@ import sys
 from pathlib import Path
 
 try:
-    from sdlc_engine.shared.state.flow_state import FlowState
+    from sdlc_engine.routing.flow_state import FlowState
 except ImportError:
     FlowState = dict  # type: ignore[misc,assignment]
 
 from sdlc_engine.shared.logging.logger_factory import get_logger
+
 from .helpers import (
     _LEVEL1_SESSION_LOGS_DIR,
     _LEVEL1_TELEMETRY_DIR,
@@ -137,8 +138,7 @@ def node_session_loader(state):
             prev_session_id = os.environ.get("PREVIOUS_SESSION_ID", "")
             if prev_session_id and prev_session_id != session_id:
                 try:
-                    sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "src" / "mcp"))
-                    from session_hooks import link_sessions, tag_session  # noqa: F811
+                    from sdlc_engine.mcp.session_hooks import link_sessions, tag_session  # noqa: F811
 
                     link_sessions(session_id, prev_session_id)
                     result["session_parent_id"] = prev_session_id
@@ -162,7 +162,7 @@ def node_session_loader(state):
             if _auto_tags:
                 result["session_tags"] = _auto_tags
                 try:
-                    from session_hooks import tag_session
+                    from sdlc_engine.mcp.session_hooks import tag_session
 
                     tag_session(session_id, ",".join(_auto_tags))
                 except Exception as exc:
@@ -264,4 +264,3 @@ def node_session_loader(state):
         except OSError as exc:
             logger.debug(f"[session_loader] telemetry write skipped: {exc}")
         return result
-

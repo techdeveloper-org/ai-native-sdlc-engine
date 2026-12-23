@@ -28,9 +28,9 @@ try:
 except ImportError:
     sys.path.insert(0, str(Path(__file__).parent.parent))
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from base.decorators import mcp_tool_handler
-    from base.persistence import AtomicJsonStore
-    from utils.path_resolver import get_config_dir
+    from sdlc_engine.mcp.base.decorators import mcp_tool_handler
+    from sdlc_engine.mcp.base.persistence import AtomicJsonStore
+    from sdlc_engine.shared.utils.path_resolver import get_config_dir
 
 # mcp 2.0 renamed FastMCP to MCPServer and moved it to mcp.server.mcpserver.
 # Both names are probed so this server runs under either major version; the

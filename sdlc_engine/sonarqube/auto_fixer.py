@@ -49,7 +49,7 @@ class SonarAutoFixer:
         """
         if self._module is None:
             try:
-                from .. import sonar_auto_fixer  # type: ignore[import]
+                from . import sonar_auto_fixer  # type: ignore[import]
 
                 self._module = sonar_auto_fixer
                 logger.debug("[SonarAutoFixer] sonar_auto_fixer loaded")

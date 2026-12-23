@@ -23,7 +23,7 @@ from cryptography.fernet import Fernet
 
 # Add parent directory to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from utils.path_resolver import get_config_dir, get_sessions_dir
+from sdlc_engine.shared.utils.path_resolver import get_config_dir, get_sessions_dir
 
 
 class ClaudeCredentialsManager:

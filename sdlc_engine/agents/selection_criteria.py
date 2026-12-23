@@ -36,10 +36,7 @@ except ImportError:
     logger = logging.getLogger(__name__)
 
 try:
-    import sys as _sys
-
-    _sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "src"))
-    from utils.path_resolver import get_claude_home
+    from sdlc_engine.shared.utils.path_resolver import get_claude_home
 
     _SKILL_SELECTION_CLAUDE_HOME = get_claude_home()
 except ImportError:

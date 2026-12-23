@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
-from sdlc_engine.shared.state.flow_state import FlowState
+from sdlc_engine.routing.flow_state import FlowState
 
 
 class PolicyNodeAdapter:

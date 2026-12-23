@@ -307,7 +307,7 @@ class Level3DocumentationManager:
             List of relative file paths created (e.g. "drawio/class-diagram.drawio").
         """
         try:
-            from sdlc_engine.diagrams.drawio_converter import DrawioConverter
+            from sdlc_engine.diagrams.drawio.converter import DrawioConverter
         except ImportError:
             logger.debug("DrawioConverter not available, skipping draw.io generation")
             return []
@@ -403,7 +403,13 @@ class Level3DocumentationManager:
             logger.warning("Could not update CLAUDE.md: %s", e)
 
     def _update_changelog(self, path: Path, task_type: str, modified_files: List[str], date_str: str, state: Dict):
-        """Add entry to CHANGELOG.md (create if missing)."""
+        """Add entry to CHANGELOG.md (create if missing).
+
+        Nothing is written when implementation failed, so the file never claims
+        a change that was not made.
+        """
+        if state.get("step4_status") == "ERROR":
+            return
         try:
             user_message = state.get("user_message", "")
             summary = user_message[:80] if user_message else task_type
@@ -600,4 +606,3 @@ class Level3DocumentationManager:
         except Exception as e:
             logger.warning("Could not apply doc requirements: %s", e)
         return extra_updated
-

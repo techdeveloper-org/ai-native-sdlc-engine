@@ -6,17 +6,13 @@ access to engine home, logs, sessions, and memory directories.
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
-_SRC_DIR = Path(__file__).resolve().parents[2] / "src"
 _SDLC_DIR_NAME = "." + "sdlc"
 _CLAUDE_DIR_NAME = "." + "claude"
 
 try:
-    if str(_SRC_DIR) not in sys.path:
-        sys.path.insert(0, str(_SRC_DIR))
-    from utils.path_resolver import (  # noqa: F401
+    from sdlc_engine.shared.utils.path_resolver import (  # noqa: F401
         display_path,
         get_claude_home,
         get_claude_logs_dir,

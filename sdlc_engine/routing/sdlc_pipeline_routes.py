@@ -24,7 +24,7 @@ def route_after_step5_review(state: FlowState) -> Literal["sdlc_step6_issue_clos
     review_passed = state.get(StepKeys.REVIEW_PASSED, False)
     retry_count = state.get(StepKeys.RETRY_COUNT, 0)
 
-    if review_passed or retry_count >= 3:
+    if review_passed or retry_count >= 3 or state.get("step5_status") in ("SKIPPED", "UNAVAILABLE"):
         return "sdlc_step6_issue_closure"
     else:
         # Route to retry node (which will increment count via proper state return)

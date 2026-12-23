@@ -42,10 +42,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 try:
-    import sys as _sys
-
-    _sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "src"))
-    from utils.path_resolver import get_session_logs_dir, get_telemetry_dir
+    from sdlc_engine.shared.utils.path_resolver import get_session_logs_dir, get_telemetry_dir
 
     _LEVEL3_TELEMETRY_DIR = get_telemetry_dir()
     _LEVEL3_SESSION_LOGS_DIR = get_session_logs_dir()
@@ -367,18 +364,23 @@ def _run_step(
 
         duration = time.time() - step_start
 
-        # Record SUCCESS metric
+        failed = isinstance(result, dict) and "ERROR" in (
+            result.get(f"step{step_number}_status"),
+            result.get(f"step{step_number}_implementation_status"),
+        )
+        outcome = "ERROR" if failed else "OK"
+
         if metrics:
             try:
                 metrics.record_step(
                     step=step_number,
                     duration=duration,
-                    status="SUCCESS",
+                    status="ERROR" if failed else "SUCCESS",
                 )
             except Exception as me:
                 logger.warning(f"[v2] Metrics record failed: {me}")
 
-        # Checkpoint: merge state + result then save (success_status=True)
+        # Checkpoint: merge state + result then save
         checkpoint_degraded = False
         if cp:
             try:
@@ -386,7 +388,7 @@ def _run_step(
                 saved = cp.save_checkpoint(
                     step_number,
                     merged,
-                    success_status=True,
+                    success_status=not failed,
                 )
                 if not saved:
                     checkpoint_degraded = True
@@ -402,14 +404,14 @@ def _run_step(
                 except Exception as mark_exc:
                     logger.error(f"[v2] Could not record degraded marker: {mark_exc}")
 
-        print(f"[STEP {step_number:02d}] {step_label} - OK ({duration*1000:.0f}ms)", file=sys.stderr)
-        logger.info(f"[STEP {step_number:02d}] {step_label} - OK ({duration*1000:.0f}ms)")
+        print(f"[STEP {step_number:02d}] {step_label} - {outcome} ({duration*1000:.0f}ms)", file=sys.stderr)
+        logger.info(f"[STEP {step_number:02d}] {step_label} - {outcome} ({duration*1000:.0f}ms)")
 
         # Write step log to session directory
-        _write_step_log(state, step_number, step_label, "OK", duration, result)
+        _write_step_log(state, step_number, step_label, outcome, duration, result)
 
         # Write telemetry entry (non-blocking)
-        _write_telemetry(state, step_number, step_label, "OK", duration * 1000, result)
+        _write_telemetry(state, step_number, step_label, outcome, duration * 1000, result)
 
         # Progress surface: projected from the checkpoint record, never written
         # independently of it (a second writer could report a step the checkpoint
@@ -558,4 +560,3 @@ from sdlc_engine.nodes import (  # noqa: F401,E402
 # ============================================================================
 
 # level3_merge_node is the canonical name (v1.14: removed level3_v2_merge_node alias)
-
