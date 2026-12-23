@@ -13,9 +13,9 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+from . import DiagramFactory  # noqa: F401
 from .ast_analyzer import UMLAstAnalyzer
-from .kroki_renderer import KrokiRenderer
-from . import DiagramFactory
+from .kroki_renderer import KrokiRenderer  # noqa: F401
 
 logger = logging.getLogger(__name__)
 

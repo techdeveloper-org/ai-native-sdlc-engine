@@ -12,21 +12,12 @@ entirely.
 """
 
 from pathlib import Path
-import re
+
 import pytest
 
-from sdlc_engine.security.path_scan import (
-    DRIVE_PATH_RE,
-    get_docstring_spans,
-    has_drive_path,
-    is_drive_path_match,
-)
-from sdlc_engine.security.preflight_recovery import (
-    _load_failure_kb,
-    _safe_rel_path,
-    fix_preflight_guard_issues,
-)
+from sdlc_engine.security.path_scan import DRIVE_PATH_RE, get_docstring_spans, has_drive_path, is_drive_path_match
 from sdlc_engine.security.preflight_merge import preflight_guard_merge_node
+from sdlc_engine.security.preflight_recovery import _load_failure_kb, _safe_rel_path, fix_preflight_guard_issues
 
 SEP = chr(92)
 
@@ -164,12 +155,12 @@ class TestInlineCommentInspection:
 
     def test_detects_drive_path_in_inline_comment(self):
         """Trailing comments after code statements must be inspected."""
-        source = 'x = 1  # path is ' + drive_path("Users", "test") + '\n'
+        source = "x = 1  # path is " + drive_path("Users", "test") + "\n"
         assert has_drive_path(source) is True
 
     def test_ignores_escape_like_sequence_in_inline_comment(self):
         """Comments containing colon-escape patterns must not trigger false positives."""
-        source = 'x = 1  # format as f:\\n    done\n'
+        source = "x = 1  # format as f:\\n    done\n"
         assert has_drive_path(source) is False
 
 
@@ -217,6 +208,7 @@ class TestPreflightRecoveryHardening:
         assert updates["preflight_status"] == "OK"
         assert updates["preflight_guard_errors"] == []
 
+    @pytest.mark.usefixtures("as_windows")
     def test_fix_preflight_guard_issues_protects_docstring_spans(self, tmp_path):
         """Auto-fix rewrites hardcoded drive paths in code while preserving docstrings."""
         test_file = tmp_path / "sample.py"
@@ -237,4 +229,3 @@ class TestPreflightRecoveryHardening:
         assert drive_path("Doc", "Example") in content_after
         assert "C:/Config/Settings" in content_after
         assert res["auto_fix_complete"] is True
-

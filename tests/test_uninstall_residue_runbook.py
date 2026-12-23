@@ -33,10 +33,10 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-RUNBOOK_PATH = REPO_ROOT / "docs" / "guides" / "uninstall-residue.md"
+RUNBOOK_PATH = REPO_ROOT / "docs" / "guides" / "uninstall-residue-runbook.md"
 PLUGIN_MANIFEST_PATH = REPO_ROOT / "plugin" / ".claude-plugin" / "plugin.json"
 MARKETPLACE_MANIFEST_PATH = REPO_ROOT / ".claude-plugin" / "marketplace.json"
-SPIKE_PATH = REPO_ROOT / "docs" / "phase-1-architecture" / "plugin_schema_spike.md"
+SPIKE_PATH = REPO_ROOT / "docs" / "phase-1-architecture" / "plugin-schema-spike-report.md"
 
 EVIDENCE_VOCABULARY = frozenset({"MEASURED", "INFERRED", "NOT MEASURED"})
 

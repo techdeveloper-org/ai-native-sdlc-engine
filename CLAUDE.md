@@ -1,7 +1,7 @@
 # AI-Native SDLC Engine - Project Context
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.2.0
+**Version:** 2.2.1
 **Type:** LangGraph Orchestration Pipeline with Call Graph Intelligence + Template Fast-Path
 **Last Updated:** 2026-12-23
 
@@ -20,8 +20,8 @@ AI-Native SDLC Engine is a 3-level LangGraph-based orchestration pipeline for au
 | **Status** | Active Development |
 | **Primary Location** | sdlc_engine/ |
 | **MCP Servers** | 13 servers -- all in separate repos under [techdeveloper-org](https://github.com/orgs/techdeveloper-org/repositories); 1 in-engine copy in sdlc_engine/mcp/ |
-| **Total Python Files** | ~273 (sdlc_engine/); 501 repo-wide |
-| **Test Files** | 106 (97 unit, 5 integration, 3 e2e, 1 load) |
+| **Total Python Files** | ~278 (sdlc_engine/); 515 repo-wide |
+| **Test Files** | 117 (108 unit, 5 integration, 3 e2e, 1 load) |
 | **Call Graph** | 578 classes, 3,985 methods, 4 languages (Python/Java/TS/Kotlin) |
 
 ---

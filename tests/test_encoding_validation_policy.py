@@ -50,10 +50,7 @@ from sdlc_engine.security.encoding_scan import (
 )
 from sdlc_engine.security.preflight_merge import preflight_guard_merge_node
 from sdlc_engine.security.preflight_nodes import node_encoding_validation
-from sdlc_engine.security.preflight_recovery import (
-    ask_preflight_guard_fix,
-    fix_preflight_guard_issues,
-)
+from sdlc_engine.security.preflight_recovery import ask_preflight_guard_fix, fix_preflight_guard_issues
 from sdlc_engine.session.backup_manager import BackupManager
 
 _PATH_SEP = chr(92)
@@ -156,11 +153,11 @@ class TestNodeEncodingValidationSchemaCompliance:
         source_file = tmp_path / "valid_module.py"
         source_code = (
             '"""Module containing international text: नमस्ते दुनिया, こんにちは, and math π ≈ 3.14159."""\n\n'
-            'def calculate_area(radius: float) -> float:\n'
+            "def calculate_area(radius: float) -> float:\n"
             '    """Calculate area of circle using formula A = π * r²."""\n'
-            '    pi_constant = 3.141592653589793\n'
+            "    pi_constant = 3.141592653589793\n"
             '    greeting = "Hello, world!"\n'
-            '    return pi_constant * (radius ** 2)\n'
+            "    return pi_constant * (radius ** 2)\n"
         )
         source_file.write_text(source_code, encoding="utf-8")
 
@@ -331,9 +328,7 @@ class TestPreflightMergeNodeEncodingIntegration:
 class TestRuntimeVerifierTransitionGuard:
     """Validate process-wide RuntimeVerifier level transition guards for preflight_guard -> level1."""
 
-    def test_runtime_verifier_transition_guard_disabled_by_default(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_runtime_verifier_transition_guard_disabled_by_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Verify that NullVerifier is returned and no overhead is incurred when verification is disabled."""
         monkeypatch.setenv("ENABLE_RUNTIME_VERIFICATION", "0")
         RuntimeVerifier._instance = None
@@ -523,9 +518,7 @@ class TestEncodingEdgeCasesAndBoundaries:
         assert len(collected_files) >= 1
         assert any(f.name == "module.py" for f in collected_files)
 
-    def test_python_syntax_error_file_without_disruptive_chars_passes_encoding(
-        self, tmp_path: Path
-    ) -> None:
+    def test_python_syntax_error_file_without_disruptive_chars_passes_encoding(self, tmp_path: Path) -> None:
         """Verify that pure Python syntax errors without disruptive confusable characters pass encoding check."""
         broken_syntax_file = tmp_path / "syntax_error.py"
         broken_syntax_file.write_text("def broken_function(\n    return 42\n", encoding="utf-8")
@@ -554,6 +547,7 @@ class TestPreflightRecoveryLifecycleAndCoordination:
         assert res["preflight_fatal_failure"] is True
         assert res["preflight_max_attempts_reached"] is True
 
+    @pytest.mark.usefixtures("as_windows")
     def test_mixed_violation_coordinated_recovery(self, tmp_path: Path) -> None:
         """Verify coordinated remediation across Windows path backslashes and UTF-8 BOM headers."""
         session_id = "test-coordinated-recovery-001"

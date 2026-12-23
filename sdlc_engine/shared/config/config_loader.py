@@ -210,6 +210,7 @@ def load_workflow_config(path: Path | None = None) -> dict[str, str]:
         legacy_key = _LEGACY_SYNCS.get(env_key)
         if legacy_key and legacy_key not in os.environ:
             os.environ[legacy_key] = value
+            injected[legacy_key] = value
 
     # Said out loud, because a value silently ignored is indistinguishable from a
     # value that was never read -- and the reader is someone wondering why their

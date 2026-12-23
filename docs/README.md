@@ -6,7 +6,7 @@ The repository root carries strictly only the four canonical documentation files
 | Folder | Contains | Files |
 |---|---|---|
 | [`api/`](api/) | API specifications | 1 |
-| [`architecture/`](architecture/) | Architecture decisions, ADRs and design prompts | 14 |
+| [`architecture/`](architecture/) | Architecture decisions, ADRs and design prompts | 15 |
 | [`contributing/`](contributing/) | Contribution guidelines and community standards | 2 |
 | [`guides/`](guides/) | How-to guides, checklists and operational runbooks | 15 |
 | [`phase-0-requirements/`](phase-0-requirements/) | Requirements, PRD v2, sequencing & scorecards | 7 |
@@ -27,13 +27,14 @@ The repository root carries strictly only the four canonical documentation files
 
 Architecture Decision Records (ADRs), execution models, and master orchestration prompts.
 
-<details><summary>14 file(s)</summary>
+<details><summary>15 file(s)</summary>
 
 - [adr-002-call-graph-intelligence.md](architecture/adr-002-call-graph-intelligence.md)
 - [adr-003-runtime-verification-decorator.md](architecture/adr-003-runtime-verification-decorator.md)
 - [adr-004-opt-in-default.md](architecture/adr-004-opt-in-default.md)
 - [adr-005-no-llm-in-verifier.md](architecture/adr-005-no-llm-in-verifier.md)
 - [adr-006-hook-free-execution.md](architecture/adr-006-hook-free-execution.md)
+- [adr-007-level0-unicode-v210.md](architecture/adr-007-level0-unicode-v210.md)
 - [integration-architecture-audit.md](architecture/integration-architecture-audit.md)
 - [l3-subgraph-collapse-impact-map.md](architecture/l3-subgraph-collapse-impact-map.md)
 - [master-sdlc-orchestration-prompt.md](architecture/master-sdlc-orchestration-prompt.md)

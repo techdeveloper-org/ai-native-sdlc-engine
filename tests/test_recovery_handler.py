@@ -113,7 +113,7 @@ class TestInstallSignalHandlers:
 
         handler = _make_handler(tmp_path)
         # Category C fix: patch signal where install_signal_handlers actually uses it
-        with patch("sdlc_engine.quality.recovery_handler.signal") as mock_signal:
+        with patch.object(_rh_mod, "signal") as mock_signal:
             mock_signal.SIGINT = _signal.SIGINT
             mock_signal.SIGTERM = _signal.SIGTERM
             with patch("threading.current_thread") as mock_ct, patch("threading.main_thread") as mock_mt:
@@ -141,7 +141,7 @@ class TestUpdateState:
         handler = _make_handler(tmp_path)
         state = {"session_id": "s1", "user_message": "do something"}
         # Category C fix: patch _register_globals where update_state actually calls it
-        with patch("sdlc_engine.quality.recovery_handler._register_globals") as mock_reg:
+        with patch.object(_rh_mod, "_register_globals") as mock_reg:
             handler.update_state(step=3, state=state)
             mock_reg.assert_called_once_with(3, state, handler.checkpoint_manager, handler.error_logger)
 
@@ -243,7 +243,7 @@ class TestResumeFromCheckpointPublicApi:
 
     def test_resume_from_checkpoint_creates_handler_and_resumes(self, tmp_path):
         # Category C fix: patch the class where resume_from_checkpoint actually imports it
-        with patch("sdlc_engine.quality.recovery_handler.RecoveryHandler") as MockHandler:
+        with patch.object(_rh_mod, "RecoveryHandler") as MockHandler:
             mock_instance = MagicMock()
             mock_instance.resume_session.return_value = True
             MockHandler.return_value = mock_instance
@@ -256,7 +256,7 @@ class TestResumeFromCheckpointPublicApi:
 
     def test_resume_from_checkpoint_passes_checkpoint_id(self, tmp_path):
         # Category C fix: patch the class where resume_from_checkpoint actually imports it
-        with patch("sdlc_engine.quality.recovery_handler.RecoveryHandler") as MockHandler:
+        with patch.object(_rh_mod, "RecoveryHandler") as MockHandler:
             mock_instance = MagicMock()
             mock_instance.resume_session.return_value = False
             MockHandler.return_value = mock_instance
