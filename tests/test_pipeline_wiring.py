@@ -2,6 +2,9 @@
 
 import ast
 import importlib
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -34,12 +37,14 @@ def _imports():
             yield f"{path.relative_to(ROOT)}:{node.lineno}", target, [a.name for a in node.names]
 
 
-def test_every_internal_import_resolves() -> None:
-    """A wrong path inside a try block fails silently, so check them all."""
+def _unresolved_imports() -> list:
+    """Import every target and collect the ones that fail.
+
+    Returns:
+        list: One line per broken import.
+    """
     broken = []
     for where, target, names in _imports():
-        if where.startswith("sdlc_engine") and "mcp" in where and target.startswith("base"):
-            continue
         try:
             module = importlib.import_module(target)
             for name in names:
@@ -47,7 +52,24 @@ def test_every_internal_import_resolves() -> None:
                     importlib.import_module(f"{target}.{name}")
         except ImportError as exc:
             broken.append(f"{where} {target}: {exc}")
-    assert broken == []
+    return broken
+
+
+def test_every_internal_import_resolves() -> None:
+    """A wrong path inside a try block fails silently, so check them all.
+
+    A clean interpreter is used because other tests put stand-in modules into
+    ``sys.modules``.
+    """
+    completed = subprocess.run(
+        [sys.executable, "-B", str(Path(__file__).resolve())],
+        cwd=ROOT,
+        env={**os.environ, "PYTHONPATH": str(ROOT)},
+        capture_output=True,
+        text=True,
+        timeout=240,
+    )
+    assert completed.returncode == 0, completed.stdout[-4000:] + completed.stderr[-2000:]
 
 
 def test_step4_outcome_keys_are_declared() -> None:
@@ -107,3 +129,9 @@ def test_no_review_is_not_a_pass_and_is_not_retried(status: str) -> None:
 def test_orchestrator_imports_cleanly() -> None:
     """The graph factory is importable with every step wired."""
     assert orchestrator.create_flow_graph() is not None
+
+
+if __name__ == "__main__":
+    failures = _unresolved_imports()
+    print("\n".join(failures))
+    sys.exit(1 if failures else 0)
