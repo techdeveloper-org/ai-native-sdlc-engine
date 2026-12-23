@@ -9,6 +9,11 @@
       "name": "ai-native-sdlc-engine",
       "source": "./plugin",
       "description": "SDLC orchestration entry points for the AI-Native SDLC Engine. Ships commands, agents and skills only: zero hooks and zero bundled MCP servers, so an enabled-but-uninvoked plugin contributes no processes to a session."
+    },
+    {
+      "name": "sdlc-tools",
+      "source": "./plugins/sdlc-tools",
+      "description": "LLM-free tools for the current Claude Code session, served over MCP: pre-flight checks and fixes, impact analysis, skill search."
     }
   ]
 }

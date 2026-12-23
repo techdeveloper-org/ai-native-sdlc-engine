@@ -1,7 +1,7 @@
 # System Requirements Analysis
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.6.1
+**Version:** 2.7.0
 **Date:** 2026-12-23
 **Author:** AI-Native SDLC Engine Team
 
@@ -1213,3 +1213,4 @@ User Prompt
 | 2026-12-23 | 2.5.0 | Encoding auto-fix preserves program meaning (#363) | FR-363: the auto-fix SHALL change a file only when that cannot change what a running program does. Priority High, source GitHub #363. AC-363: tests/test_encoding_safe_rewrite.py passes. | Done |
 | 2026-12-23 | 2.5.1 | Level 0 round 2 (#365) | AC-358 and AC-363 updated: every rewrite has a backup inside the real graph; unfinished fixes are not reported as success. tests/test_level0_round2.py passes. | Done |
 | 2026-12-23 | 2.6.0 | Level 0 escalation gate (#368) | FR-368: unresolved pre-flight failures SHALL reach a person or a strict-mode stop before Level 1. Priority High, source GitHub #368. AC-368: tests/test_level0_escalation.py passes. | Done |
+| 2026-12-23 | 2.7.0 | sdlc-tools plugin (#373) | FR-373: the system SHALL offer its checks and analysis to the current Claude Code session without calling any LLM. Priority High, source GitHub #373. AC-373: tests/test_sdlc_mcp_server.py passes. | Done |
