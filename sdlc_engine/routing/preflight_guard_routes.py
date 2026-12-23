@@ -32,8 +32,12 @@ def route_after_preflight_guard(state: FlowState) -> Literal["ask_preflight_guar
                 _rv_violations,
             )
         return "level1_session"
-    else:
-        return "ask_preflight_guard_fix"
+    manual_only = (
+        state.get("windows_path_manual_only")
+        and state.get("unicode_check", False)
+        and state.get("encoding_check", False)
+    )
+    return "level1_session" if manual_only else "ask_preflight_guard_fix"
 
 
 def route_after_preflight_guard_user_choice(state: FlowState) -> Literal["fix_preflight_guard", "level1_session"]:

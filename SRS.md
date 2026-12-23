@@ -1,7 +1,7 @@
 # System Requirements Analysis
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.2.2
+**Version:** 2.3.0
 **Date:** 2026-12-23
 **Author:** AI-Native SDLC Engine Team
 
@@ -533,6 +533,12 @@ wherever fan-in is consumed as a risk signal.
 - Added: 2026-12-23
 - Acceptance: `tests/test_preflight_path_containment.py`, `tests/test_console_bootstrap.py`, `tests/test_unicode_policy_v21.py` pass.
 
+**FR-358:** The system SHALL convert a Windows drive path literal completely and verifiably, or leave it unchanged and report it with file, line and reason.
+- Priority: High
+- Source: GitHub Issue #358
+- Added: 2026-12-23
+- Acceptance: `tests/test_windows_path_rewrite.py` passes.
+
 ### 3.2 Non-Functional Requirements
 
 
@@ -1038,6 +1044,7 @@ oversight.
 | PENDING -- date of the PR that deletes PreToolUse/PostToolUse | 2.0.0 | FR-34 completion row (NOT YET ADDED) | `prd-v2.md` FR-22's acceptance criterion requires a Change Log row dated to the PR that deletes `PreToolUse`/`PostToolUse`, referencing the superseding FR by number (SRS FR-34). That PR does not exist as of 2026-08-01, so this row cannot be dated and is recorded here as an explicit outstanding obligation rather than being back-dated or omitted. | OUTSTANDING |
 | 2026-08-04 | 1.21.5 | FR-34 completion row -- hook-registration deletion executed (V2-030, GitHub #286) | **Discharges the OUTSTANDING obligation in the row immediately above, which is retained VERBATIM and was NOT edited** -- rules/44 section 4.3 is append-only, that row was appended 2026-08-01 by a different pass, and this document's in-place-correction carve-out extends only to content the same author appended the same day. `prd-v2.md` FR-22's acceptance criterion (`prd-v2.md:149`) asks for a row "dated to the PR that deletes PreToolUse/PostToolUse", referencing the superseding FR by number: SRS **FR-34**. **NO PULL REQUEST EXISTS, AND NONE IS CITED HERE.** The deletion landed as a direct commit on branch `docs/segregate-docs-tree`: commit `2e371f6` ("feat: delete the hook registrations, gate the pipeline on explicit invocation"), authored and committed 2026-08-04T16:27:39+05:30 = 2026-08-04T10:57:39Z, both timestamps read from `git log`. This row is dated to that commit rather than to a PR, and no PR number is invented, because a fabricated citation is unverifiable and worse than an absent one. **The DATE is not in dispute under any reading:** the settings mutation itself is MEASURED at `~/.claude/settings.json` mtime 2026-08-04T10:05:53.76Z; the commit is at 2026-08-04T10:57:39Z; and a PR raised from this branch cannot carry a date earlier than the commit it contains, so 2026-08-04 is a floor. Only the identifier, not the date, is lost by the PR's absence. **When a PR is opened, append a follow-up row citing its number -- do not edit this row.** **THE CRITERION SAYS "the two removed hook events" AND THAT IS UNDERSTATED: THREE registrations were removed** -- `PreToolUse` and `PostToolUse` (FR-13) plus `UserPromptSubmit` (FR-15). The third went by project-owner ruling rather than by issue text: V2-027's criteria name only the first two, and V2-028's criterion needs `UserPromptSubmit` gone but was forbidden from touching settings; both authors found that gap independently. Recording only two would make this SRS disagree with the machine, so three are recorded and the criterion is reported as needing amendment. This also CLOSES the question the revised AC-9 above deliberately left open ("whether its `settings.json` registration is deleted outright or repointed is NOT specified ... and is therefore left open here rather than guessed"): it was deleted outright. AC-9 is NOT falsified by that -- its assertion that `UserPromptSubmit` "is no longer the every-prompt entry point" holds -- so AC-9 is under-specified rather than wrong, and is deliberately NOT edited or re-superseded here. **Live end state MEASURED 2026-08-04 by reading `~/.claude/settings.json` read-only (this pass wrote no settings file):** `hooks` contains `Stop` and `Notification` ONLY; `mcpServers` holds 26 entries with `push-gate` present, so the FR-35 replacement was reachable before the gate it replaces was removed, which is the ordering ADR-017 exists to enforce. Hook SOURCE FILES were deliberately NOT deleted -- only registrations -- so `hooks/pre_tool_enforcer/` remains on disk and the equivalence tests keep running instead of self-skipping. The Version cell reads 1.21.5 because `VERSION` still reads 1.21.5 (measured 2026-08-04); the pending row above anticipated 2.0.0 and that bump has NOT occurred. | Done |
 | 2026-12-23 | 2.2.0 | Unicode policy v2.1.0 (#352) | FR-352 added; fixer path containment; one console bootstrap; Level 0 reorder. | Done |
+| 2026-12-23 | 2.3.0 | Windows path policy v2.2.0 (#358) | FR-358 added; whole-literal analyser; manual-only findings not retried. | Done |
 
 ---
 

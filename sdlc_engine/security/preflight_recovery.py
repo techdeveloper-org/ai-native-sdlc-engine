@@ -10,6 +10,7 @@ Contains:
 """
 
 import ast
+import codecs
 import io
 import logging
 import os
@@ -18,7 +19,7 @@ import threading
 import tokenize
 import uuid
 from pathlib import Path
-from typing import Any, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 from sdlc_engine.console_bootstrap import ensure_utf8_console
 from sdlc_engine.routing.flow_state import FlowState
@@ -936,134 +937,79 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
 
     if not state.get("windows_path_check") and sys.platform == "win32":
         try:
-            import re as _re_fix
-
-            from sdlc_engine.security.path_scan import DRIVE_PATH_RE as _DRIVE_PATH_RE
-            from sdlc_engine.security.path_scan import get_docstring_spans as _get_docstring_spans
-            from sdlc_engine.security.path_scan import has_drive_path as _has_drive_path
-            from sdlc_engine.security.path_scan import is_drive_path_match as _is_drive_path_match
+            from sdlc_engine.security.path_scan import is_advisory_file, rewrite_source
             from sdlc_engine.security.preflight_nodes import _iter_project_py_files
+            from sdlc_engine.security.scan_utils import PATH_SCAN_CAP
 
             project_root = Path(state.get("project_root", "."))
             fixed_files = []
-            issues = []
+            manual = []
 
             violating_files = state.get("windows_path_violating_files")
             if violating_files is not None and isinstance(violating_files, list):
                 candidates = violating_files
             else:
-                candidates = [str(p.absolute()) for p in _iter_project_py_files(project_root, cap=500)]
+                candidates = [str(p.absolute()) for p in _iter_project_py_files(project_root, cap=PATH_SCAN_CAP)]
             resolved = (_resolve_in_root(f, project_root, fix_errors) for f in candidates)
-            _fix_files = [p for p in resolved if p is not None]
-            for py_file in _fix_files:
+            for py_file in [p for p in resolved if p is not None]:
+                rel = _safe_rel_path(py_file, project_root)
+                if is_advisory_file(rel):
+                    continue
+                original = None
                 try:
+                    original = py_file.read_bytes()
+                    bom = codecs.BOM_UTF8 if original.startswith(codecs.BOM_UTF8) else b""
                     try:
-                        content = py_file.read_text(encoding="utf-8-sig")
+                        content = original[len(bom) :].decode("utf-8")
                     except UnicodeDecodeError:
-                        _logger.warning("Non-UTF-8 file skipped from auto-fix: %s", py_file)
+                        manual.append(f"{rel}: not valid UTF-8")
                         continue
 
-                    if not _has_drive_path(content):
+                    updated, fixed, left = rewrite_source(content)
+                    manual.extend(f"{rel}:{f.line} {f.reason}" for f in left)
+                    if not fixed:
                         continue
-                    if "\\" in content and ":\\" in content:
-                        original_content = content
 
-                        if backup:
-                            backup_ok = backup.backup_file(
-                                str(py_file), "Level 0 (Pre-Flight Sanity Guard)", "Before path fix"
-                            )
-                            if not backup_ok:
-                                _logger.error("Backup failed for %s, skipping modification (fail-closed)", py_file)
-                                fix_errors.append(f"Backup failed for {py_file.name}, auto-fix aborted")
-                                continue
+                    if backup and not backup.backup_file(
+                        str(py_file), "Level 0 (Pre-Flight Sanity Guard)", "Before path fix"
+                    ):
+                        _logger.error("Backup failed for %s, skipping modification (fail-closed)", py_file)
+                        fix_errors.append(f"Backup failed for {py_file.name}, auto-fix aborted")
+                        continue
 
-                        docstring_spans = _get_docstring_spans(content)
+                    try:
+                        compile(updated, str(py_file), "exec")
+                    except SyntaxError as syntax_error:
+                        _logger.error("Syntax error detected in %s: %s", py_file, syntax_error)
+                        fix_errors.append(f"Validation failed for {py_file.name}, file restored")
+                        continue
 
-                        def _fix_drive_path(m: Any) -> str:
-                            """Normalize matched Windows drive paths to forward-slash representation.
+                    _atomic_write_bytes(py_file, bom + updated.encode("utf-8"))
 
-                            Preserves matches located within docstrings or that fail
-                            drive path syntax validation.
-
-                            Args:
-                                m: Regex match object.
-
-                            Returns:
-                                Normalized forward-slash path string.
-                            """
-                            if docstring_spans and any(s <= m.start() < e for s, e in docstring_spans):
-                                return m.group(0)
-                            if not _is_drive_path_match(m):
-                                return m.group(0)
-                            drive = m.group(1)
-                            rest = m.group(3).lstrip("\\/")
-                            cleaned_rest = _re_fix.sub(r"\\+", "/", rest)
-                            return f"{drive}:/{cleaned_rest}"
-
-                        content = _DRIVE_PATH_RE.sub(_fix_drive_path, content)
-
-                        if content != original_content:
-                            _atomic_write_text(py_file, content, encoding="utf-8")
-
-                            if backup:
-                                if backup.validate_file_integrity(str(py_file), "Level 0 (Pre-Flight Sanity Guard)"):
-                                    fixed_files.append(_safe_rel_path(py_file, project_root))
-                                    logger and logger.log_validation_result(
-                                        "Level 0 (Pre-Flight Sanity Guard)", f"Path fix: {py_file.name}", True
-                                    )
-
-                                    diff_path = backup.generate_diff(
-                                        str(py_file), "Level 0 (Pre-Flight Sanity Guard)", "path_fix"
-                                    )
-                                    logger and logger.log_decision(
-                                        "Level 0 (Pre-Flight Sanity Guard)",
-                                        "File modified and validated",
-                                        f"Path fix applied to {py_file.name}",
-                                        chosen_option=f"Diff saved: {diff_path}",
-                                    )
-                                else:
-                                    backup.restore_file(str(py_file), "Level 0 (Pre-Flight Sanity Guard)")
-                                    fix_errors.append(f"Validation failed for {py_file.name}, file restored")
-                                    logger and logger.log_error(
-                                        "Level 0 (Pre-Flight Sanity Guard)",
-                                        f"Validation failed for {py_file.name}",
-                                        severity="ERROR",
-                                        recovery_action="File restored from backup",
-                                    )
-                            else:
-                                is_valid = False
-                                try:
-                                    compile(content, str(py_file), "exec")
-                                    is_valid = True
-                                except SyntaxError as se:
-                                    _logger.error("Syntax error detected in %s: %s", py_file, se)
-
-                                if is_valid:
-                                    fixed_files.append(_safe_rel_path(py_file, project_root))
-                                    logger and logger.log_validation_result(
-                                        "Level 0 (Pre-Flight Sanity Guard)", f"Path fix: {py_file.name}", True
-                                    )
-                                else:
-                                    _atomic_write_text(py_file, original_content, encoding="utf-8")
-                                    fix_errors.append(f"Validation failed for {py_file.name}, file restored")
-                                    logger and logger.log_error(
-                                        "Level 0 (Pre-Flight Sanity Guard)",
-                                        f"Validation failed for {py_file.name}",
-                                        severity="ERROR",
-                                        recovery_action="File restored from original content",
-                                    )
-                        else:
-                            issues.append(_safe_rel_path(py_file, project_root))
-                except Exception as e:
-                    if backup:
+                    if backup and not backup.validate_file_integrity(str(py_file), "Level 0 (Pre-Flight Sanity Guard)"):
                         backup.restore_file(str(py_file), "Level 0 (Pre-Flight Sanity Guard)")
-                    elif "original_content" in locals():
+                        fix_errors.append(f"Validation failed for {py_file.name}, file restored")
+                        continue
+
+                    fixed_files.append(rel)
+                    logger and logger.log_validation_result(
+                        "Level 0 (Pre-Flight Sanity Guard)", f"Path fix: {py_file.name}", True
+                    )
+                    if backup:
+                        diff_path = backup.generate_diff(str(py_file), "Level 0 (Pre-Flight Sanity Guard)", "path_fix")
+                        logger and logger.log_decision(
+                            "Level 0 (Pre-Flight Sanity Guard)",
+                            "File modified and validated",
+                            f"Path fix applied to {py_file.name}",
+                            chosen_option=f"Diff saved: {diff_path}",
+                        )
+                except Exception as e:
+                    if original is not None:
                         try:
-                            _atomic_write_text(py_file, original_content, encoding="utf-8")
-                        except Exception:
-                            pass
-                    error_msg = f"Could not fix {py_file.name}: {e}"
-                    fix_errors.append(error_msg)
+                            _atomic_write_bytes(py_file, original)
+                        except OSError as restore_error:
+                            _logger.error("Could not restore %s: %s", py_file, restore_error)
+                    fix_errors.append(f"Could not fix {py_file.name}: {e}")
                     logger and logger.log_error(
                         "Level 0 (Pre-Flight Sanity Guard)",
                         str(e),
@@ -1076,10 +1022,9 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                     f"[FIXED] Fixed backslash paths in {len(fixed_files)} files: {', '.join(fixed_files[:3])}"
                 )
 
-            if issues:
-                fix_errors.append(f"Files with escape sequences only (not path separators): {', '.join(issues[:2])}")
-
-            if not fixed_files and not issues:
+            if manual:
+                fix_errors.append(f"Paths needing a manual fix: {'; '.join(manual[:5])}")
+            elif not fixed_files and not fix_errors:
                 fixed_issues.append("[FIXED] All paths already use forward slashes")
 
         except Exception as e:

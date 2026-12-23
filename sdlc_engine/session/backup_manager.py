@@ -19,11 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from sdlc_engine.shared.config.claude_paths import get_claude_logs_dir
-from sdlc_engine.shared.errors.exceptions import (
-    BackupCreationError,
-    IntegrityValidationError,
-    RestoreError,
-)
+from sdlc_engine.shared.errors.exceptions import BackupCreationError, IntegrityValidationError, RestoreError
 from sdlc_engine.shared.logging.logger_factory import get_logger
 
 logger = get_logger(__name__)
@@ -67,13 +63,9 @@ class FileTransaction:
         Raises:
             BackupCreationError: If the pre-transaction backup could not be created.
         """
-        self._backup_succeeded = self.backup_manager.backup_file(
-            self.file_path, self.step, self.description
-        )
+        self._backup_succeeded = self.backup_manager.backup_file(self.file_path, self.step, self.description)
         if not self._backup_succeeded:
-            raise BackupCreationError(
-                f"Pre-transaction backup failed for {self.file_path}"
-            )
+            raise BackupCreationError(f"Pre-transaction backup failed for {self.file_path}")
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> bool:
@@ -95,9 +87,7 @@ class FileTransaction:
             try:
                 restored = self.backup_manager.restore_file(self.file_path, self.step)
                 if not restored:
-                    raise RestoreError(
-                        f"Rollback failed for {self.file_path} during exception handling"
-                    ) from exc_val
+                    raise RestoreError(f"Rollback failed for {self.file_path} during exception handling") from exc_val
             except Exception as restore_exc:
                 if not isinstance(restore_exc, RestoreError):
                     raise RestoreError(
@@ -111,18 +101,14 @@ class FileTransaction:
             try:
                 restored = self.backup_manager.restore_file(self.file_path, self.step)
                 if not restored:
-                    raise RestoreError(
-                        f"File integrity failed and rollback returned False for {self.file_path}"
-                    )
+                    raise RestoreError(f"File integrity failed and rollback returned False for {self.file_path}")
             except Exception as restore_exc:
                 if not isinstance(restore_exc, RestoreError):
                     raise RestoreError(
                         f"File integrity failed and rollback failed for {self.file_path}: {restore_exc}"
                     ) from restore_exc
                 raise
-            raise IntegrityValidationError(
-                f"File integrity validation failed post-transaction for {self.file_path}"
-            )
+            raise IntegrityValidationError(f"File integrity validation failed post-transaction for {self.file_path}")
 
         return False
 
@@ -192,9 +178,7 @@ class BackupManager:
             except OSError as err:
                 logger.debug("Failed checking metadata file mtime: %s", err)
 
-    def transaction(
-        self, file_path: str, step: str, description: str = ""
-    ) -> FileTransaction:
+    def transaction(self, file_path: str, step: str, description: str = "") -> FileTransaction:
         """Create a FileTransaction context manager for atomic modifications.
 
         Args:
@@ -388,20 +372,12 @@ class BackupManager:
             try:
                 original_lines = backup_file.read_text(encoding="utf-8").splitlines(keepends=True)
             except Exception:
-                original_lines = (
-                    backup_file.read_bytes()
-                    .decode("utf-8", errors="replace")
-                    .splitlines(keepends=True)
-                )
+                original_lines = backup_file.read_bytes().decode("utf-8", errors="replace").splitlines(keepends=True)
 
             try:
                 current_lines = target_path.read_text(encoding="utf-8").splitlines(keepends=True)
             except Exception:
-                current_lines = (
-                    target_path.read_bytes()
-                    .decode("utf-8", errors="replace")
-                    .splitlines(keepends=True)
-                )
+                current_lines = target_path.read_bytes().decode("utf-8", errors="replace").splitlines(keepends=True)
 
             diff_lines = difflib.unified_diff(
                 original_lines,
@@ -468,7 +444,7 @@ class BackupManager:
             return False
 
         try:
-            content = target_path.read_text(encoding="utf-8")
+            content = target_path.read_text(encoding="utf-8-sig")
 
             if not content.strip():
                 logger.warning(
@@ -558,9 +534,7 @@ class BackupManager:
 
         if file_path:
             resolved_target = str(Path(file_path).resolve())
-            backups = [
-                b for b in backups if str(Path(b["original_path"]).resolve()) == resolved_target
-            ]
+            backups = [b for b in backups if str(Path(b["original_path"]).resolve()) == resolved_target]
 
         return sorted(backups, key=lambda x: x.get("timestamp", ""), reverse=True)
 
@@ -584,9 +558,7 @@ class BackupManager:
     def _save_metadata(self) -> None:
         """Save metadata to file atomically."""
         tmp_token = f"{os.getpid()}_{threading.get_ident()}_{uuid.uuid4().hex[:8]}"
-        tmp_meta = self.metadata_file.with_name(
-            f".{self.metadata_file.name}.tmp.{tmp_token}"
-        )
+        tmp_meta = self.metadata_file.with_name(f".{self.metadata_file.name}.tmp.{tmp_token}")
         try:
             tmp_meta.write_text(json.dumps(self.metadata, indent=2), encoding="utf-8")
             os.replace(tmp_meta, self.metadata_file)

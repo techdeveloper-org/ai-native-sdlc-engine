@@ -1,0 +1,205 @@
+"""Behaviour of the whole-literal Windows path analyser and fixer (issue #358).
+
+Paths are assembled at run time so this module does not violate the rule it tests.
+"""
+
+import pytest
+
+from sdlc_engine.routing.preflight_guard_routes import route_after_preflight_guard
+from sdlc_engine.security import scan_utils
+from sdlc_engine.security.path_scan import analyze_source, classify_value, is_advisory_file, rewrite_source
+from sdlc_engine.security.preflight_nodes import node_windows_path_check
+from sdlc_engine.security.preflight_recovery import fix_preflight_guard_issues
+
+BS = chr(92)
+
+
+def win(*parts, sep=BS):
+    """Join path parts with a backslash separator."""
+    return sep.join(parts)
+
+
+def assign(literal_body, prefix="r"):
+    """Build a one-line assignment of a string literal."""
+    return 'A = {}"{}"\n'.format(prefix, literal_body)
+
+
+@pytest.mark.parametrize("folder", ["Jos\u00e9", "R&D", "a,b", "Bob's", "k=v", "a^b", "!tmp", "My Documents"])
+def test_converts_the_whole_path_or_nothing(folder):
+    """No separator is left behind after an unusual folder name."""
+    updated, fixed, left = rewrite_source(assign(win("C:", folder, "x")))
+    assert updated == assign("C:/{}/x".format(folder))
+    assert len(fixed) == 1 and not left
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        assign("v:" + BS + "." + BS + "d"),
+        assign("C:" + BS + "d+"),
+        assign("Press y:" + BS * 2 + " to go", prefix=""),
+        assign("as f:" + BS + "n    pass", prefix=""),
+    ],
+)
+def test_regexes_prompts_and_escapes_are_not_paths(source):
+    """Lookalikes are neither flagged nor rewritten."""
+    assert analyze_source(source) == []
+
+
+def test_bytes_and_implicit_concatenation_are_fixed():
+    """Bytes literals and split literals are converted."""
+    assert rewrite_source(assign(win("C:", "data"), prefix="rb"))[0] == assign("C:/data", prefix="rb")
+    split = 'A = "C:" "{}Users"\n'.format(BS * 2)
+    assert rewrite_source(split)[0] == 'A = "C:" "/Users"\n'
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'ok = p.startswith(r"{}")\n'.format(win("C:", "Users")),
+        'ok = p == r"{}"\n'.format(win("C:", "Users")),
+        'm = "see {} now"\n'.format(win("C:", "a", sep=BS * 2)),
+        'u = f"{}{{x}}"\n'.format("C:" + BS * 2),
+        'p = r"{}"\ndef broken(:\n'.format(win("C:", "a")),
+    ],
+)
+def test_unsafe_cases_are_reported_and_left_untouched(source):
+    """A literal that cannot be converted safely keeps every byte."""
+    updated, fixed, left = rewrite_source(source)
+    assert updated == source
+    assert not fixed and left and left[0].reason
+
+
+def test_allow_marker_exempts_a_line():
+    """A marked line is deliberate."""
+    assert analyze_source(assign(win("C:", "a")).rstrip() + "  # path-ok\n") == []
+
+
+def test_classify_value_reasons():
+    """Only a value that is entirely one path is convertible."""
+    assert classify_value(win("C:", "Users")) == ("fix", "")
+    assert classify_value("see " + win("C:", "Users"))[0] == "report"
+    assert classify_value("plain text")[0] == "none"
+
+
+def test_test_files_are_advisory():
+    """Fixture paths in test modules are never rewritten."""
+    assert is_advisory_file("tests/data.py") and is_advisory_file("pkg/test_x.py")
+    assert not is_advisory_file("pkg/latest.py")
+
+
+def test_fixer_preserves_bom_and_crlf_and_is_idempotent(tmp_path, monkeypatch):
+    """Only the separators change on disk, and a second run changes nothing."""
+    monkeypatch.setattr("sys.platform", "win32")
+    target = tmp_path / "m.py"
+    body = 'A = r"{}"\r\nB = 2\r\n'
+    target.write_bytes(b"\xef\xbb\xbf" + body.format(win("C:", "x")).encode())
+    state = {"project_root": str(tmp_path), "encoding_check": True, "windows_path_check": False}
+    fix_preflight_guard_issues(state)
+    first = target.read_bytes()
+    fix_preflight_guard_issues(state)
+    assert first == b"\xef\xbb\xbf" + body.format("C:/x").encode() == target.read_bytes()
+
+
+def test_truncated_scan_fails_instead_of_passing(tmp_path, monkeypatch):
+    """Unchecked files are never reported as clean."""
+    monkeypatch.setattr("sys.platform", "win32")
+    monkeypatch.setattr(scan_utils, "PATH_SCAN_CAP", 2)
+    for name in ("a.py", "b.py", "c.py"):
+        (tmp_path / name).write_text("x = 1\n", encoding="utf-8")
+    result = node_windows_path_check({"project_root": str(tmp_path)})
+    assert result["windows_path_check"] is False
+    assert "truncated" in result["windows_path_check_error"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'from re import compile\ncompile(r"{}")\n'.format(win("C:", "temp", "app") + BS + ".log$"),
+        'PAT = r"{}"\n'.format(win("C:", "temp", "app") + BS + ".log$"),
+        'match s:\n    case r"{}":\n        pass\n'.format(win("C:", "app")),
+        'r"{}".split(x)\n'.format(win("C:", "x", "y")),
+        'subprocess.run(["cmd", r"{}"])\n'.format(win("C:", "t", "run.bat")),
+        'p = r"{}" + r"{}b"\n'.format(win("C:", "a"), BS),
+        "# {} files match {}d+{}.log\n".format(win("C:", "tmp"), BS, BS),
+        "# copy {} to {}{}srv{}share\n".format(win("C:", "tmp"), BS, BS, BS),
+    ],
+)
+def test_reviewer_corruption_cases_are_left_untouched(source):
+    """Inputs that an earlier draft crashed on or damaged keep every byte."""
+    assert rewrite_source(source)[0] == source
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "C:\temp",
+        win("C:", "t"),
+        win("C:", "..", "x"),
+        '{"p":"' + win("C:", "data") + '"}',
+        "type " + win("C:", "t.txt") + " > out.txt",
+    ],
+)
+def test_reviewer_silent_misses_are_now_reported(value):
+    """These were not flagged at all."""
+    assert classify_value(value)[0] != "none"
+
+
+def test_marker_must_be_the_whole_word():
+    """A comment that merely contains the marker text exempts nothing."""
+    assert analyze_source(assign(win("C:", "a")).rstrip() + "  # filepath-okay\n")
+
+
+def test_deeply_nested_file_is_reported_not_crashed():
+    """A recursion limit never aborts the scan."""
+    source = assign(win("C:", "a")) + "q = " + "+".join(['"a"'] * 3000) + "\n"
+    assert rewrite_source(source)[0] == source
+    assert analyze_source(source)
+
+
+def test_manual_only_failure_is_not_retried(tmp_path, monkeypatch):
+    """Nothing auto-fixable means no retry loop."""
+    monkeypatch.setattr("sys.platform", "win32")
+    (tmp_path / "m.py").write_text(assign("see " + win("C:", "a")), encoding="utf-8")
+    state = node_windows_path_check({"project_root": str(tmp_path)})
+    assert state["windows_path_manual_only"] is True
+    state.update(preflight_status="FAILED", unicode_check=True, encoding_check=True)
+    assert route_after_preflight_guard(state) == "level1_session"
+
+
+def test_escaped_quote_in_a_folder_name_converts_instead_of_crashing():
+    """The quote escape survives and only the separators change."""
+    source = "p = 'C:{0}{0}Bob{0}'s{0}{0}dir'\n".format(BS)
+    assert rewrite_source(source)[0] == "p = 'C:/Bob{}'s/dir'\n".format(BS)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["C:\temp\new", "C:\backup\r2", "D:\reports\nightly", "C:\temp\file.txt", "C:\new folder", "c:\temp"],
+)
+def test_paths_eaten_by_escapes_are_reported(value):
+    """A path Python turned into control characters is surfaced."""
+    assert classify_value(value)[0] == "report"
+
+
+@pytest.mark.parametrize("value", ["D:\n", "F:\nGrade", "f:\n    pass"])
+def test_labels_followed_by_newlines_are_ignored(value):
+    """A drive-like label is not a path."""
+    assert classify_value(value) == ("none", "")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'r"{}"\n'.format(win("C:", "", "v") + BS + "d$"),
+        'p.removeprefix(r"{}")\n'.format(win("C:", "a")),
+        'p.__eq__(r"{}")\n'.format(win("C:", "a")),
+        'fnmatch(p, r"{}")\n'.format(win("C:", "a")),
+        'from subprocess import run\nrun([r"{}"])\n'.format(win("C:", "t", "r.bat")),
+        'import subprocess as sp\nsp.run([r"{}"])\n'.format(win("C:", "t", "r.bat")),
+        'ROOT = r"{}"\nok = p == ROOT\n'.format(win("C:", "a")),
+    ],
+)
+def test_second_round_behaviour_changes_are_prevented(source):
+    """Values whose characters matter at run time keep every byte."""
+    assert rewrite_source(source)[0] == source

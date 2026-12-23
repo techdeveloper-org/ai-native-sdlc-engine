@@ -270,29 +270,43 @@ def node_windows_path_check(state: FlowState) -> dict:
             write_level_log(state, "level-minus1", "windows-path-check", "SKIP", time.time() - _step_start, updates)
             return updates
 
-        from sdlc_engine.security.path_scan import has_drive_path
+        from sdlc_engine.security.path_scan import analyze_source, is_advisory_file
+        from sdlc_engine.security.scan_utils import PATH_SCAN_CAP
 
-        _path_files = list(_iter_project_py_files(project_root))
+        _path_files = list(_iter_project_py_files(project_root, cap=PATH_SCAN_CAP + 1))
+        truncated = len(_path_files) > PATH_SCAN_CAP
         issues = []
-        for py_file in _path_files:
+        any_fixable = False
+        for py_file in _path_files[:PATH_SCAN_CAP]:
             try:
                 content = py_file.read_text(encoding="utf-8-sig", errors="replace")
-                if has_drive_path(content):
-                    try:
-                        rel = py_file.resolve().relative_to(project_root.resolve()).as_posix()
-                    except (ValueError, RuntimeError):
-                        try:
-                            rel = py_file.relative_to(project_root).as_posix()
-                        except (ValueError, RuntimeError):
-                            rel = py_file.as_posix()
-                    issues.append(rel)
+                findings = analyze_source(content)
+                if not findings:
+                    continue
+                try:
+                    rel = py_file.resolve().relative_to(project_root.resolve()).as_posix()
+                except (ValueError, RuntimeError):
+                    rel = py_file.as_posix()
+                if is_advisory_file(rel):
+                    _logger.warning("Windows path in test file (not auto-fixed): %s:%d", rel, findings[0].line)
+                    continue
+                issues.append(rel)
+                any_fixable = any_fixable or any(f.fixable for f in findings)
+                for finding in findings:
+                    if not finding.fixable:
+                        _logger.warning("Windows path needs a manual fix: %s:%d %s", rel, finding.line, finding.reason)
             except OSError as exc:
                 _logger.debug("level-1: drive-detect read skipped: %s", exc)
 
         updates["windows_path_violating_files"] = issues
-        if issues:
+        updates["windows_path_manual_only"] = bool(issues or truncated) and not any_fixable
+        if issues or truncated:
             updates["windows_path_check"] = False
-            updates["windows_path_check_error"] = f"Backslash paths found: {', '.join(issues[:2])}"
+            updates["windows_path_check_error"] = (
+                f"Backslash paths found: {', '.join(issues[:2])}"
+                if issues
+                else f"Scan truncated at {PATH_SCAN_CAP} Python files; the rest are unchecked"
+            )
             logger and logger.log_validation_result(
                 "Level 0 (Pre-Flight Sanity Guard)", "Windows path handling", False, updates["windows_path_check_error"]
             )
