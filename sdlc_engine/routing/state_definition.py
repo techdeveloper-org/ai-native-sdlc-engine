@@ -59,12 +59,21 @@ class FlowState(TypedDict, total=False):
     # ===========================================================================
     # LEVEL -1: AUTO-FIX ENFORCEMENT
     # ===========================================================================
-    preflight_status: str  # OK / BLOCKED / SKIPPED
+    preflight_status: str  # "OK" / "FAILED"
     preflight_guard_errors: List[str]  # Any auto-fix errors encountered
 
     # Auto-fix checks
     unicode_check: bool  # Windows Unicode fix applied
     unicode_check_error: Optional[str]  # Error message if failed
+
+    # Report-only text audit. Plain types on purpose: a list reducer would accumulate across retries.
+    unicode_stdout_encoding: str
+    unicode_stderr_encoding: str
+    unicode_errors_policy: str
+    unicode_lossy_substitutions: List[str]
+    unicode_mixed_line_endings: List[str]
+    unicode_control_char_files: List[str]
+    unicode_bidi_files: List[str]
 
     encoding_check: bool  # File encoding validation passed
     encoding_check_error: Optional[str]
@@ -90,7 +99,10 @@ class FlowState(TypedDict, total=False):
     preflight_failed_checks: List[str]  # messages for failed checks
 
     # Encoding scan results
-    encoding_nonascii_files: List[str]  # files with non-ASCII content
+    encoding_nonascii_files: List[str]  # files with non-ASCII content (legacy compatibility)
+    encoding_bom_files: List[str]  # files with UTF-8 BOM headers
+    encoding_non_utf8_files: List[str]  # files with corrupt non-UTF-8 bytes or null bytes
+    encoding_disruptive_files: List[str]  # files with disruptive syntax characters
 
     # Windows path scan results
     windows_path_violating_files: List[str]  # files containing hardcoded Windows backslash paths

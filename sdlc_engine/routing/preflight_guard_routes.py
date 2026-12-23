@@ -9,9 +9,9 @@ from typing import Literal
 from sdlc_engine.quality.runtime_verification.verifier import RuntimeVerifier
 
 from .flow_state import FlowState, StepKeys
+from .step_keys import MAX_PREFLIGHT_ATTEMPTS
 
-# Must match MAX_PREFLIGHT_ATTEMPTS in subgraphs/preflight_guard.py
-_MAX_PREFLIGHT_ATTEMPTS = 3
+_MAX_PREFLIGHT_ATTEMPTS = MAX_PREFLIGHT_ATTEMPTS
 
 
 def route_after_preflight_guard(state: FlowState) -> Literal["ask_preflight_guard_fix", "level1_session"]:

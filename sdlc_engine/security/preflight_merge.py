@@ -11,18 +11,12 @@ Contains:
 import logging
 import time
 
-from sdlc_engine.shared.logging.error_logger import ErrorLogger
 from sdlc_engine.routing.flow_state import FlowState
+from sdlc_engine.routing.step_keys import MAX_PREFLIGHT_ATTEMPTS  # noqa: F401
+from sdlc_engine.shared.logging.error_logger import ErrorLogger
 from sdlc_engine.shared.logging.step_logger import write_level_log
 
 _logger = logging.getLogger(__name__)
-
-
-# ============================================================================
-# CONSTANTS
-# ============================================================================
-
-MAX_PREFLIGHT_ATTEMPTS = 3
 
 
 # ============================================================================
@@ -86,7 +80,7 @@ def preflight_guard_merge_node(state: FlowState) -> dict:
             error_msg = state.get("encoding_check_error", "Unknown error")
             new_errors.append(f"Encoding check failed: {error_msg}")
             logger and logger.log_validation_result(
-                "Level 0 (Pre-Flight Sanity Guard)", "ASCII-only Python files", False, error_msg
+                "Level 0 (Pre-Flight Sanity Guard)", "Strict UTF-8 & Token Cleanliness", False, error_msg
             )
 
         if not windows_path_ok:
@@ -114,4 +108,3 @@ def preflight_guard_merge_node(state: FlowState) -> dict:
         updates,
     )
     return updates
-

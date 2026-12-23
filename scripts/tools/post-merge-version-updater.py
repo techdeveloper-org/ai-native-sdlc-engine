@@ -23,14 +23,14 @@ from datetime import datetime
 from pathlib import Path
 
 # Windows: UTF-8 safe
+_REPO_ROOT = str(Path(__file__).resolve().parents[2])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from sdlc_engine.console_bootstrap import ensure_utf8_console  # noqa: E402
+
 if sys.platform == "win32":
-    try:
-        if hasattr(sys.stdout, "reconfigure"):
-            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        if hasattr(sys.stderr, "reconfigure"):
-            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
+    ensure_utf8_console()
 
 
 def run_command(cmd, cwd=None, timeout=30):

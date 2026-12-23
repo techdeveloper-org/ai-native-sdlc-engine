@@ -33,20 +33,14 @@ import tempfile
 from pathlib import Path
 
 # Windows-safe encoding
-if sys.platform == "win32":
-    import io
+_REPO_ROOT = str(Path(__file__).resolve().parents[2])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
-    try:
-        if hasattr(sys.stdout, "reconfigure"):
-            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        elif hasattr(sys.stdout, "buffer"):
-            sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-        if hasattr(sys.stderr, "reconfigure"):
-            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-        elif hasattr(sys.stderr, "buffer"):
-            sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
-    except Exception:
-        pass
+from sdlc_engine.console_bootstrap import ensure_utf8_console  # noqa: E402
+
+if sys.platform == "win32":
+    ensure_utf8_console()
 
 MEMORY_BASE = Path.home() / ".claude" / "memory"
 VOICE_LOG = MEMORY_BASE / "logs" / "voice-notifier.log"

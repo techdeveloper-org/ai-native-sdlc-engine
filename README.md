@@ -3,7 +3,7 @@
 > **The Universal, Model-Agnostic Zero-Debt SDLC Automation Framework**
 > *Automate the entire software engineering lifecycle — from task planning to merged PR — with continuous technical debt auto-remediation across any AI model, IDE, terminal, or CI/CD pipeline.*
 
-**Version:** 2.1.1 | **Last Updated:** 2026-11-14
+**Version:** 2.2.0 | **Last Updated:** 2026-12-23
 
 [![Version](https://img.shields.io/badge/Version-2.1.1-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-green)](https://python.org)
@@ -185,7 +185,7 @@ The following sections explain the exact chronological execution order across ea
 |:---:|:---|:---:|:---|:---|
 | **1** | [`policies/windows-path-policy.md`](policies/windows-path-policy.md) | Transformative | Normalizes all paths to POSIX forward slashes (`/`) and strips drive letter ambiguities. | Sanitized file path strings |
 | **2** | [`policies/encoding-validation-policy.md`](policies/encoding-validation-policy.md) | Blocking Gate | Validates strict UTF-8 without Byte Order Mark (BOM); rejects hidden `\xef\xbb\xbf` and smart quotes. | Validated UTF-8 files |
-| **3** | [`policies/unicode-fix-policy.md`](policies/unicode-fix-policy.md) | Transformative | Strips unprintable Unicode characters, zero-width spaces (`\u200b`), and emojis from CLI commands. | Sanitized command strings |
+| **3** | [`policies/unicode-fix-policy.md`](policies/unicode-fix-policy.md) | Transformative (console) / report-only (files) | Sets the console streams to UTF-8 and reports mixed line endings, control characters, bidi controls and lossy characters. Project files are not rewritten. | UTF-8 console, audit state keys |
 | **4** | [`policies/recovery-policy.md`](policies/recovery-policy.md) | Recovery Ladder | Scans for dangling `.lock` files or crashed runs from prior sessions; auto-recovers clean state. | Clean workspace & lock flags |
 | **5** | [`policies/user-preferences-policy.md`](policies/user-preferences-policy.md) | Transformative | Loads developer persona, language preferences (Hinglish/English), and output formatting styles. | User preference profile |
 | **6** | [`policies/context-reading-policy.md`](policies/context-reading-policy.md) | Guardrail | Mandates reading `README.md`, `SRS.md`, and `AGENTS.md` before coding, capped at 800 lines budget. | Project baseline context |
@@ -507,7 +507,7 @@ The engine operates under **47 autonomous governance policies** housed in [`poli
 | [`policies/test-case-policy.md`](policies/test-case-policy.md) | Mandates Triad testing (Positive, Negative, Edge-case) for all implementations. | For an email validator, requires tests for valid email (positive), missing `@` (negative), and 255-character length boundary (edge case). |
 | [`policies/test-generation-policy.md`](policies/test-generation-policy.md) | Governs automated test suite generation and mocking strategies. | Detects JUnit5 + Mockito in Java projects and generates parameterized tests with isolated mocks and assertions. |
 | [`policies/common-failures-prevention.md`](policies/common-failures-prevention.md) | Pre-checks commands and tools against a knowledge base of known failure patterns. | Automatically converts Bash chained `&&` commands to PowerShell `;` chains on Windows to prevent runtime command failures. |
-| [`policies/unicode-fix-policy.md`](policies/unicode-fix-policy.md) | Automatically strips non-ASCII corruptions, BOM marks, and invalid unicode encodings. | Replaces corrupted characters like `\u200b` (zero-width space) with valid ASCII before compiling code. |
+| [`policies/unicode-fix-policy.md`](policies/unicode-fix-policy.md) | Configures UTF-8 console streams and audits text integrity without modifying files. | A file mixing CRLF and LF is listed in `unicode_mixed_line_endings`. |
 
 ### 5. Issue Lifecycle, PR & Git Governance (6 Policies)
 

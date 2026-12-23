@@ -12,10 +12,10 @@ nodes, START and END = 34 nodes. Complete, not truncated.
 
 ```mermaid
 flowchart TD
-    START([START]) --> PU["preflight_guard_unicode<br/>node_unicode_fix"]
-    PU --> PE["preflight_guard_encoding<br/>node_encoding_validation"]
-    PE --> PW["preflight_guard_windows<br/>node_windows_path_check"]
-    PW --> PM["preflight_guard_merge"]
+    START([START]) --> PW["preflight_guard_windows<br/>node_windows_path_check"]
+    PW --> PE["preflight_guard_encoding<br/>node_encoding_validation"]
+    PE --> PU["preflight_guard_unicode<br/>node_unicode_fix"]
+    PU --> PM["preflight_guard_merge"]
 
     PM --> D1{"route_after_preflight_guard"}
     D1 -->|blocked| ASK["ask_preflight_guard_fix"]
@@ -24,7 +24,7 @@ flowchart TD
     ASK --> D2{"route_after_preflight_guard<br/>_user_choice"}
     D2 -->|auto-fix| FIX["fix_preflight_guard"]
     D2 -->|skip / force_continue| L1S
-    FIX --> PU
+    FIX --> PW
 
     L1S["level1_session<br/>node_session_loader"]
     L1S --> L1CX["level1_complexity"]
@@ -71,8 +71,8 @@ flowchart TD
   the nodes for Steps 4 through 8 are never added at all. It is drawn as a decision node
   because that is how it behaves from the caller's view, but the two modes compile to
   two different topologies. The hook-mode graph has 18 nodes; the full-mode graph has 27.
-- MEASURED: `fix_preflight_guard` loops unconditionally back to `preflight_guard_unicode`
-  (`orchestrator.py:693`). The loop is bounded by `preflight_max_attempts_reached` in
+- MEASURED: `fix_preflight_guard` loops unconditionally back to `preflight_guard_windows`
+  (`orchestrator.py:627`). The loop is bounded by `preflight_max_attempts_reached` in
   `FlowState`, not by graph structure.
 - MEASURED: `level1_complexity` and `level1_context` both fan out from `level1_session`
   and both fan into `level1_merge`. LangGraph executes these two in parallel; the

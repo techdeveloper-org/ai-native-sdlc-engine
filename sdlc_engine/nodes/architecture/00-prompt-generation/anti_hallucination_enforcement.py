@@ -24,12 +24,14 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
+_REPO_ROOT = str(Path(__file__).resolve().parents[4])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from sdlc_engine.console_bootstrap import ensure_utf8_console  # noqa: E402
+
 if sys.platform == "win32":
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-        sys.stderr.reconfigure(encoding="utf-8")
-    except (AttributeError, ValueError, OSError) as exc:
-        logger.debug("stdout/stderr utf-8 reconfigure skipped: %s", exc)
+    ensure_utf8_console()
 
 MEMORY_DIR = Path.home() / ".claude" / "memory"
 LOG_FILE = MEMORY_DIR / "logs" / "policy-hits.log"

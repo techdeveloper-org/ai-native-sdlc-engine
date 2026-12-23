@@ -78,8 +78,8 @@ except Exception:
 
 try:
     # Try importing LangGraph engine
-    from sdlc_engine.pipeline.checkpointer import get_invoke_config
     from sdlc_engine.context.flow_trace_converter import print_flow_checkpoint, write_flow_trace_json
+    from sdlc_engine.pipeline.checkpointer import get_invoke_config
     from sdlc_engine.pipeline.orchestrator import create_flow_graph, create_initial_state
 
     _LANGGRAPH_AVAILABLE = True
@@ -96,13 +96,9 @@ except ImportError as e:
 
 # Windows-safe encoding
 if sys.platform == "win32":
-    try:
-        if hasattr(sys.stdout, "reconfigure"):
-            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        if hasattr(sys.stderr, "reconfigure"):
-            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
+    from sdlc_engine.console_bootstrap import ensure_utf8_console
+
+    ensure_utf8_console()
 
 VERSION = "1.6.1"
 SCRIPT_NAME = "3-level-flow.py"
@@ -257,9 +253,7 @@ def _capture_user_message() -> str:
                     event = json.loads(raw_input)
                     # Extract prompt or message
                     user_message = (
-                        event.get("prompt", "")
-                        or event.get("message", "")
-                        or event.get("task", "")
+                        event.get("prompt", "") or event.get("message", "") or event.get("task", "")
                     ).strip()
                     # Extract cwd so _get_project_root() uses correct project
                     cwd = event.get("cwd", "").strip()
