@@ -1,20 +1,22 @@
 """Encoding validation and strict UTF-8 integrity scanning engine.
 
-Implements the Level 0 Pre-Flight Guard encoding scanner per the Elevated
-v2.1.0 Encoding Validation & Strict UTF-8 Integrity Policy. Replaces legacy
-ASCII-only constraints with strict UTF-8 validation while providing absolute
-immunity for internationalized text, non-Latin scripts, and symbols within
-string literals and docstrings.
+Level 0 Pre-Flight Guard scanner for the v3.0.0 Encoding Validation & Strict
+UTF-8 Integrity Policy. The Python compiler decides which character breaks a
+file; this module never guesses from a character list. A file is rewritten only
+when the rewrite cannot change what a running program does.
 """
 
-import ast
-from dataclasses import dataclass, field
+import codecs
 import io
 import logging
-from pathlib import Path
+import re
 import tokenize
+import warnings
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from sdlc_engine.security.path_scan import is_advisory_file
 from sdlc_engine.security.scan_utils import VENDOR_DIR_NAMES, iter_project_py_files
 
 _logger = logging.getLogger(__name__)
@@ -29,33 +31,13 @@ UTF16_BE_BOM: bytes = b"\xfe\xff"
 UTF32_LE_BOM: bytes = b"\xff\xfe\x00\x00"
 UTF32_BE_BOM: bytes = b"\x00\x00\xfe\xff"
 
-# ============================================================================
-# DISRUPTIVE CONFUSABLES & NORMALIZATION MAPPING
-# ============================================================================
+ENCODING_SCAN_CAP: int = 5000
 
-DISRUPTIVE_CONFUSABLES: Dict[str, str] = {
-    "\u2018": "'",
-    "\u2019": "'",
-    "\u201c": '"',
-    "\u201d": '"',
-    "\u2013": "-",
-    "\u2014": "-",
-    "\u00a0": " ",
-    "\u202f": " ",
-    "\u200b": "",
-    "\ufeff": "",
-    "\u200c": "",
-    "\u200d": "",
-    "\u200e": "",
-    "\u200f": "",
-    "\u202a": "",
-    "\u202b": "",
-    "\u202c": "",
-    "\u202d": "",
-    "\u202e": "",
-}
+REPAIRABLE_SPACES = ("\u00a0", "\u202f")
 
-DISRUPTIVE_CHARS_SET: Set[str] = set(DISRUPTIVE_CONFUSABLES.keys())
+MAX_SPACE_REPAIRS = 200
+
+_CODEPOINT_IN_MESSAGE = re.compile(r"U\+([0-9A-F]{4,6})")
 
 # The vendor prune list and the project file walk are owned by scan_utils. This
 # module previously carried its own copy; a pruning fix applied to one side never
@@ -63,59 +45,9 @@ DISRUPTIVE_CHARS_SET: Set[str] = set(DISRUPTIVE_CONFUSABLES.keys())
 # recovery module import them by those names.
 _VENDOR_DIR_NAMES: Set[str] = set(VENDOR_DIR_NAMES)
 
-_PROTECTED_TOKEN_NAMES: Set[str] = {
-    "STRING",
-    "COMMENT",
-    "ENCODING",
-    "FSTRING_MIDDLE",
-    "FSTRING_START",
-    "FSTRING_END",
-}
-
-
 # ============================================================================
 # DOMAIN EXCEPTIONS
 # ============================================================================
-
-
-class EncodingSecurityException(Exception):
-    """Base exception for all encoding and token security violations."""
-
-    def __init__(
-        self,
-        message: str,
-        file_path: Optional[Path] = None,
-        line_number: Optional[int] = None,
-        column: Optional[int] = None,
-    ) -> None:
-        """Initialize base encoding exception with diagnostic coordinates.
-
-        Args:
-            message: Diagnostic violation explanation.
-            file_path: Path of the file triggering the violation.
-            line_number: Line number where defect was detected.
-            column: Column offset where defect was detected.
-        """
-        super().__init__(message)
-        self.file_path = file_path
-        self.line_number = line_number
-        self.column = column
-
-
-class BOMDetectedViolation(EncodingSecurityException):
-    """Raised when a Byte Order Mark header is detected in a source file."""
-
-
-class CorruptUTF8ByteSequenceViolation(EncodingSecurityException):
-    """Raised when invalid UTF-8 byte sequences or unescaped codepages are encountered."""
-
-
-class NullByteBinaryCorruptionViolation(EncodingSecurityException):
-    """Raised when binary null bytes are discovered in a source file."""
-
-
-class DisruptiveCharacterViolation(EncodingSecurityException):
-    """Raised when disruptive confusable characters are present in executable code tokens."""
 
 
 # ============================================================================
@@ -163,6 +95,7 @@ class EncodingScanResult:
         disruptive_files: Relative paths of files with disruptive syntax tokens.
         encoding_check_error: Concise error summary reporting up to first 3 files
             per category.
+        manual_only: True when the check failed and no file has a safe rewrite.
     """
 
     encoding_check: bool = True
@@ -172,6 +105,7 @@ class EncodingScanResult:
     non_utf8_files: List[str] = field(default_factory=list)
     disruptive_files: List[str] = field(default_factory=list)
     encoding_check_error: Optional[str] = None
+    manual_only: bool = False
 
     @property
     def is_valid(self) -> bool:
@@ -194,6 +128,7 @@ class EncodingScanResult:
             "encoding_non_utf8_files": list(self.non_utf8_files),
             "encoding_disruptive_files": list(self.disruptive_files),
             "encoding_check_error": self.encoding_check_error,
+            "encoding_manual_only": self.manual_only,
         }
 
 
@@ -247,213 +182,197 @@ def validate_binary_utf8(data: bytes) -> Tuple[bool, Optional[str], Optional[int
         return False, str(exc), exc.start
 
 
-def _scan_tokens_fallback(file_path: Path, source: str) -> List[EncodingViolation]:
-    """Fallback lexical scanner for files failing standard tokenizer passes.
-
-    Applies AST-based string span masking when syntax allows, or falls back to
-    quote-state tracking to isolate and examine code syntax characters while
-    preserving complete immunity for string literals and docstrings.
+def strip_boms(data: bytes) -> bytes:
+    """Remove every leading UTF-8 byte order mark.
 
     Args:
-        file_path: Path of the file being inspected.
-        source: Decoded UTF-8 source text.
+        data: Raw file content.
 
     Returns:
-        List[EncodingViolation]: Detected disruptive token violations.
+        bytes: Content starting at the first byte that is not part of a BOM.
     """
-    violations: List[EncodingViolation] = []
-    lines = source.splitlines(keepends=True)
+    while data.startswith(UTF8_BOM):
+        data = data[len(UTF8_BOM) :]
+    return data
 
+
+def _decode_plain_utf8(body: bytes) -> Optional[str]:
+    """Decode bytes that Python would also read as UTF-8.
+
+    Args:
+        body: File content without any leading BOM.
+
+    Returns:
+        Optional[str]: The text, or None for null bytes, invalid UTF-8 or a
+            coding cookie naming another encoding, which changes how the file runs.
+    """
+    if b"\x00" in body:
+        return None
     try:
-        tree = ast.parse(source)
-        string_spans: List[Tuple[int, int, int, int]] = []
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                sl = getattr(node, "lineno", None)
-                sc = getattr(node, "col_offset", None)
-                el = getattr(node, "end_lineno", None)
-                ec = getattr(node, "end_col_offset", None)
-                if sl is not None and sc is not None and el is not None and ec is not None:
-                    string_spans.append((sl, sc, el, ec))
+        declared, _ = tokenize.detect_encoding(io.BytesIO(body).readline)
+        return body.decode("utf-8") if codecs.lookup(declared).name == "utf-8" else None
+    except (SyntaxError, UnicodeDecodeError, LookupError):
+        return None
 
-        for line_idx, line in enumerate(lines, start=1):
-            comment_start = line.find("#")
-            for col_idx, char in enumerate(line):
-                if comment_start != -1 and col_idx >= comment_start:
-                    break
-                if char in DISRUPTIVE_CHARS_SET:
-                    in_string = False
-                    for sl, sc, el, ec in string_spans:
-                        if sl == el == line_idx:
-                            if sc <= col_idx < ec:
-                                in_string = True
-                                break
-                        elif sl <= line_idx <= el:
-                            if line_idx == sl and col_idx >= sc:
-                                in_string = True
-                                break
-                            elif line_idx == el and col_idx < ec:
-                                in_string = True
-                                break
-                            elif sl < line_idx < el:
-                                in_string = True
-                                break
-                    if not in_string:
-                        codepoint = f"U+{ord(char):04X}"
-                        violations.append(
-                            EncodingViolation(
-                                file_path=file_path,
-                                violation_type="DISRUPTIVE_CHAR",
-                                line_number=line_idx,
-                                column=col_idx,
-                                character=char,
-                                codepoint=codepoint,
-                                token_type="FALLBACK_AST",
-                                description=(
-                                    f"Disruptive character '{char}' ({codepoint}) "
-                                    f"detected in syntax at line {line_idx}, column {col_idx}"
-                                ),
-                            )
-                        )
-        return violations
-    except (SyntaxError, ValueError):
-        pass
 
-    in_triple_double = False
-    in_triple_single = False
-    in_single_double = False
-    in_single_single = False
+def blocking_character(source: str) -> Optional[Tuple[int, int, str]]:
+    """Find the non-ASCII character that stops the source from compiling.
 
-    for line_idx, line in enumerate(lines, start=1):
-        idx = 0
-        line_len = len(line)
-        while idx < line_len:
-            char = line[idx]
+    Args:
+        source: Decoded Python source.
 
-            if in_triple_double:
-                if line[idx : idx + 3] == '"""' and (idx == 0 or line[idx - 1] != "\\"):
-                    in_triple_double = False
-                    idx += 3
-                    continue
-                idx += 1
-                continue
+    Returns:
+        Optional[Tuple[int, int, str]]: 1-indexed line, 0-indexed column and the
+            character, or None when the source compiles or fails for another reason.
+    """
+    if source.isascii():
+        return None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            compile(source, "<preflight>", "exec", dont_inherit=True)
+    except SyntaxError as exc:
+        match = _CODEPOINT_IN_MESSAGE.search(exc.msg or "")
+        if match and exc.lineno:
+            return exc.lineno, max((exc.offset or 1) - 1, 0), chr(int(match.group(1), 16))
+    except (ValueError, RecursionError, MemoryError):
+        return None
+    return None
 
-            if in_triple_single:
-                if line[idx : idx + 3] == "'''" and (idx == 0 or line[idx - 1] != "\\"):
-                    in_triple_single = False
-                    idx += 3
-                    continue
-                idx += 1
-                continue
 
-            if in_single_double:
-                if char == '"' and (idx == 0 or line[idx - 1] != "\\"):
-                    in_single_double = False
-                idx += 1
-                continue
+def _compiles(source: str) -> bool:
+    """Report whether decoded source compiles.
 
-            if in_single_single:
-                if char == "'" and (idx == 0 or line[idx - 1] != "\\"):
-                    in_single_single = False
-                idx += 1
-                continue
+    Args:
+        source: Python source text.
 
-            if char == "#":
-                break
+    Returns:
+        bool: True when compile accepts the source.
+    """
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            compile(source, "<preflight>", "exec", dont_inherit=True)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return False
+    return True
 
-            if line[idx : idx + 3] == '"""':
-                in_triple_double = True
-                idx += 3
-                continue
 
-            if line[idx : idx + 3] == "'''":
-                in_triple_single = True
-                idx += 3
-                continue
+def _blocked_in_other_codec(body: bytes) -> Optional[Tuple[int, int, str]]:
+    """Find why a file declaring another encoding does not compile.
 
-            if char == '"':
-                in_single_double = True
-                idx += 1
-                continue
+    Args:
+        body: Content without BOM whose coding cookie is not UTF-8.
 
-            if char == "'":
-                in_single_single = True
-                idx += 1
-                continue
+    Returns:
+        Optional[Tuple[int, int, str]]: Line, column and first non-ASCII
+            character of the file, or None when the file compiles or is ASCII.
+    """
+    if body.isascii() or b"\x00" in body:
+        return None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            compile(body, "<preflight>", "exec", dont_inherit=True)
+    except SyntaxError as exc:
+        text = body.decode("utf-8", errors="replace")
+        names_character = _CODEPOINT_IN_MESSAGE.search(exc.msg or "")
+        if not (names_character or _compiles(text) or blocking_character(text)):
+            return None
+        first = next(c for c in body.decode("utf-8", errors="replace") if not c.isascii())
+        return exc.lineno or 1, max((exc.offset or 1) - 1, 0), first
+    except (ValueError, RecursionError, MemoryError):
+        return None
+    return None
 
-            if char in DISRUPTIVE_CHARS_SET:
-                codepoint = f"U+{ord(char):04X}"
-                violations.append(
-                    EncodingViolation(
-                        file_path=file_path,
-                        violation_type="DISRUPTIVE_CHAR",
-                        line_number=line_idx,
-                        column=idx,
-                        character=char,
-                        codepoint=codepoint,
-                        token_type="FALLBACK_LINE",
-                        description=(
-                            f"Disruptive character '{char}' ({codepoint}) "
-                            f"detected in syntax at line {line_idx}, column {idx}"
-                        ),
-                    )
-                )
-            idx += 1
 
-    return violations
+def repair_spaces(source: str) -> Optional[str]:
+    """Replace non-breaking spaces that stop a file from compiling.
+
+    Indentation is left alone because it decides which block a line belongs to.
+
+    Args:
+        source: Decoded Python source.
+
+    Returns:
+        Optional[str]: Source that compiles, or None when nothing was replaced or
+            the result still does not compile.
+    """
+    text = source
+    for _ in range(MAX_SPACE_REPAIRS):
+        found = blocking_character(text)
+        if found is None:
+            break
+        line, column, char = found
+        lines = re.split(r"(?<=\n)|(?<=\r)(?!\n)", text)
+        if char not in REPAIRABLE_SPACES or line > len(lines):
+            return None
+        target = lines[line - 1]
+        if target[column : column + 1] != char or not target[:column].strip():
+            return None
+        lines[line - 1] = target[:column] + " " + target[column + 1 :]
+        text = "".join(lines)
+    if text == source:
+        return None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            compile(text, "<preflight>", "exec", dont_inherit=True)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    return text
+
+
+def safe_rewrite(data: bytes) -> Optional[bytes]:
+    """Return the only rewrite the auto-fix is allowed to make to a file.
+
+    Args:
+        data: Raw file content.
+
+    Returns:
+        Optional[bytes]: Content with leading BOMs removed and blocking
+            non-breaking spaces replaced, or None when nothing may be changed.
+    """
+    body = strip_boms(data)
+    source = _decode_plain_utf8(body)
+    if source is None:
+        return None
+    repaired = repair_spaces(source)
+    result = body if repaired is None else repaired.encode("utf-8")
+    return None if result == data else result
 
 
 def scan_file_tokens(file_path: Path, content_bytes: bytes) -> List[EncodingViolation]:
-    """Scan decoded source tokens for disruptive confusable characters.
+    """Report the character that stops a source file from compiling.
 
-    Enforces the Critical Immunity Rule: all string literals, docstrings,
-    and comment tokens are 100% protected and excluded from syntax cleanliness
-    checks. Only executable code tokens (e.g. NAME, OP, NUMBER, INDENT) are
-    checked for confusable disruptive codepoints.
+    A file that compiles has no violation, whatever it contains, so identifiers,
+    strings and comments are never flagged.
 
     Args:
         file_path: Path to the target source file.
         content_bytes: Raw bytes of the UTF-8 source content.
 
     Returns:
-        List[EncodingViolation]: Detected token-level violations.
+        List[EncodingViolation]: At most one violation, the first blocking character.
     """
-    violations: List[EncodingViolation] = []
-    stream = io.BytesIO(content_bytes)
-
-    try:
-        for tok in tokenize.tokenize(stream.readline):
-            tok_name = tokenize.tok_name.get(tok.type, "")
-            if tok_name in _PROTECTED_TOKEN_NAMES:
-                continue
-
-            tok_text = tok.string
-            for offset, char in enumerate(tok_text):
-                if char in DISRUPTIVE_CHARS_SET:
-                    codepoint = f"U+{ord(char):04X}"
-                    violations.append(
-                        EncodingViolation(
-                            file_path=file_path,
-                            violation_type="DISRUPTIVE_CHAR",
-                            line_number=tok.start[0],
-                            column=tok.start[1] + offset,
-                            character=char,
-                            codepoint=codepoint,
-                            token_type=tok_name,
-                            description=(
-                                f"Disruptive character '{char}' ({codepoint}) "
-                                f"detected in {tok_name} token '{tok_text}'"
-                            ),
-                        )
-                    )
-    except (tokenize.TokenError, IndentationError, SyntaxError):
-        try:
-            source = content_bytes.decode("utf-8")
-        except UnicodeDecodeError:
-            source = content_bytes.decode("utf-8", errors="replace")
-        return _scan_tokens_fallback(file_path, source)
-
-    return violations
+    source = _decode_plain_utf8(content_bytes)
+    found = _blocked_in_other_codec(content_bytes) if source is None else blocking_character(source)
+    if found is None:
+        return []
+    line, column, char = found
+    codepoint = f"U+{ord(char):04X}"
+    return [
+        EncodingViolation(
+            file_path=file_path,
+            violation_type="DISRUPTIVE_CHAR",
+            line_number=line,
+            column=column,
+            character=char,
+            codepoint=codepoint,
+            token_type="CODE",
+            description=f"Character {codepoint} at line {line}, column {column} stops the file compiling",
+        )
+    ]
 
 
 def scan_file(file_path: Path, project_root: Optional[Path] = None) -> EncodingScanResult:
@@ -550,7 +469,7 @@ def scan_file(file_path: Path, project_root: Optional[Path] = None) -> EncodingS
         if rel_path not in non_utf8_files:
             non_utf8_files.append(rel_path)
     elif not has_null:
-        data_to_tokenize = content_bytes[len(UTF8_BOM) :] if is_utf8_bom(content_bytes) else content_bytes
+        data_to_tokenize = strip_boms(content_bytes)
         token_violations = scan_file_tokens(file_path, data_to_tokenize)
         if token_violations:
             violations.extend(token_violations)
@@ -570,6 +489,7 @@ def scan_file(file_path: Path, project_root: Optional[Path] = None) -> EncodingS
         non_utf8_files=non_utf8_files,
         disruptive_files=disruptive_files,
         encoding_check_error=error_summary,
+        manual_only=not encoding_check and safe_rewrite(content_bytes) is None,
     )
 
 
@@ -578,7 +498,7 @@ def scan_file(file_path: Path, project_root: Optional[Path] = None) -> EncodingS
 _iter_project_py_files = iter_project_py_files
 
 
-def scan_project_encodings(project_root: Path, cap: int = 500) -> EncodingScanResult:
+def scan_project_encodings(project_root: Path, cap: int = ENCODING_SCAN_CAP) -> EncodingScanResult:
     """Scan all project Python source files up to cap for encoding integrity.
 
     Walks the directory hierarchy while pruning known vendor, virtual environment,
@@ -587,7 +507,8 @@ def scan_project_encodings(project_root: Path, cap: int = 500) -> EncodingScanRe
 
     Args:
         project_root: Root directory of the target project.
-        cap: Maximum number of Python files to inspect (default: 500).
+        cap: Maximum number of Python files to inspect. A project with more
+            files fails the check instead of passing partly scanned.
 
     Returns:
         EncodingScanResult: Consolidated scan report with categorized defect files
@@ -609,10 +530,19 @@ def scan_project_encodings(project_root: Path, cap: int = 500) -> EncodingScanRe
     non_utf8_files: List[str] = []
     disruptive_files: List[str] = []
     scanned_count = 0
+    truncated = False
+    fixable = False
 
-    for py_file in _iter_project_py_files(project_root, cap=cap):
+    for py_file in _iter_project_py_files(project_root, cap=cap + 1):
+        if scanned_count == cap:
+            truncated = True
+            break
         scanned_count += 1
         res = scan_file(py_file, project_root=project_root)
+        if res.violations and is_advisory_file(py_file.relative_to(project_root).as_posix()):
+            _logger.warning("Test file left as is: %s", res.encoding_check_error)
+            continue
+        fixable = fixable or (not res.encoding_check and not res.manual_only)
         if res.violations:
             all_violations.extend(res.violations)
         for f in res.bom_files:
@@ -625,7 +555,7 @@ def scan_project_encodings(project_root: Path, cap: int = 500) -> EncodingScanRe
             if f not in disruptive_files:
                 disruptive_files.append(f)
 
-    encoding_check = len(bom_files) == 0 and len(non_utf8_files) == 0 and len(disruptive_files) == 0
+    encoding_check = not (bom_files or non_utf8_files or disruptive_files or truncated)
 
     error_parts: List[str] = []
     if bom_files:
@@ -641,6 +571,9 @@ def scan_project_encodings(project_root: Path, cap: int = 500) -> EncodingScanRe
         suffix = f" ... and {len(disruptive_files) - 3} more" if len(disruptive_files) > 3 else ""
         error_parts.append(f"Disruptive syntax characters in {len(disruptive_files)} file(s): {sample}{suffix}")
 
+    if truncated:
+        error_parts.append(f"Scan incomplete: more than {cap} Python files, the rest were not checked")
+
     encoding_check_error = "; ".join(error_parts) if error_parts else None
 
     return EncodingScanResult(
@@ -651,4 +584,5 @@ def scan_project_encodings(project_root: Path, cap: int = 500) -> EncodingScanRe
         non_utf8_files=non_utf8_files,
         disruptive_files=disruptive_files,
         encoding_check_error=encoding_check_error,
+        manual_only=not encoding_check and not fixable,
     )

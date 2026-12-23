@@ -19,7 +19,7 @@ The repository root carries strictly only the four canonical documentation files
 | [`phase-7-routing/`](phase-7-routing/) | Issue routing table and agent capability gap specifications | 4 |
 | [`phase-8-alignment/`](phase-8-alignment/) | Premise-staleness scans and implementation readiness report | 4 |
 | [`releases/`](releases/) | Per-release requirements and transformation design briefs | 1 |
-| [`reports/`](reports/) | System audits, telemetry investigations, and performance reports | 26 |
+| [`reports/`](reports/) | System audits, telemetry investigations, and performance reports | 27 |
 
 ---
 
@@ -86,6 +86,7 @@ Audits, performance measurements, memory analysis, and engineering reports.
 - [auto-sync-policies-implementation.md](reports/auto-sync-policies-implementation.md)
 - [capability-disposition-ledger.md](reports/capability-disposition-ledger.md)
 - [context-read-enforcement-audit.md](reports/context-read-enforcement-audit.md)
+- [policy-2-encoding-fix-plan.md](reports/policy-2-encoding-fix-plan.md)
 - [execution-system-fixes-summary.md](reports/execution-system-fixes-summary.md)
 - [fr8a-stop-hook-spawn-report.md](reports/fr8a-stop-hook-spawn-report.md)
 - [historical-hooks-setup-2026-03-10.md](reports/historical-hooks-setup-2026-03-10.md)

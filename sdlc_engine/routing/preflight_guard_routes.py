@@ -32,10 +32,9 @@ def route_after_preflight_guard(state: FlowState) -> Literal["ask_preflight_guar
                 _rv_violations,
             )
         return "level1_session"
-    manual_only = (
-        state.get("windows_path_manual_only")
-        and state.get("unicode_check", False)
-        and state.get("encoding_check", False)
+    manual_only = state.get("unicode_check", False) and all(
+        state.get(f"{name}_check", False) or state.get(f"{name}_manual_only", False)
+        for name in ("windows_path", "encoding")
     )
     return "level1_session" if manual_only else "ask_preflight_guard_fix"
 

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.5.0] - 2026-12-23
+
+### Fixed
+- Encoding auto-fix can no longer change what a program does (#363, policy v3.0.0): ZWNJ identifiers are not merged, smart quotes are not converted, test files are not touched, double BOMs are fixed, partly scanned projects fail, and manual-only findings are not retried.
+
+### Changed
+- The compiler decides which character is a defect. The auto-fix now changes only BOMs and blocking non-breaking spaces; everything else is reported.
+
+---
+
 ## [2.4.0] - 2026-12-23
 
 ### Changed

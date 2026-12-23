@@ -1,7 +1,7 @@
 # System Requirements Analysis
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.4.0
+**Version:** 2.5.0
 **Date:** 2026-12-23
 **Author:** AI-Native SDLC Engine Team
 
@@ -1210,3 +1210,4 @@ User Prompt
 **Next Review:** 2026-06-21
 
 ---
+| 2026-12-23 | 2.5.0 | Encoding auto-fix preserves program meaning (#363) | FR-363: the auto-fix SHALL change a file only when that cannot change what a running program does. Priority High, source GitHub #363. AC-363: tests/test_encoding_safe_rewrite.py passes. | Done |
