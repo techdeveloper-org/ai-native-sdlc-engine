@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.0] - 2026-12-23
+
+### Added
+- `sdlc-tools` plugin: an MCP server with pre-flight check and fix, impact analysis and skill search for the current Claude Code session. No LLM calls and no API key (#373).
+
+---
+
 ## [2.6.1] - 2026-12-23
 
 ### Fixed

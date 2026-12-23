@@ -50,6 +50,7 @@ Repository = "https://github.com/techdeveloper-org/ai-native-sdlc-engine"
 sdlc = "sdlc_engine.adapters.cli.cli_handler:main"
 ai-sdlc = "sdlc_engine.adapters.cli.cli_handler:main"
 cwe = "sdlc_engine.adapters.cli.cli_handler:main"
+sdlc-engine-mcp = "sdlc_engine.mcp.servers.sdlc.server:main"
 
 [tool.hatch.version]
 path = "sdlc_engine/__init__.py"

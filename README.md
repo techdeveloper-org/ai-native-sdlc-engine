@@ -3,7 +3,7 @@
 > **The Universal, Model-Agnostic Zero-Debt SDLC Automation Framework**
 > *Automate the entire software engineering lifecycle — from task planning to merged PR — with continuous technical debt auto-remediation across any AI model, IDE, terminal, or CI/CD pipeline.*
 
-**Version:** 2.6.1 | **Last Updated:** 2026-12-23
+**Version:** 2.7.0 | **Last Updated:** 2026-12-23
 
 [![Version](https://img.shields.io/badge/Version-2.1.1-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-green)](https://python.org)
@@ -15,6 +15,10 @@
 [![Runners](https://img.shields.io/badge/Runners-CLI%20%C2%B7%20Docker%20%C2%B7%20K8s%20%C2%B7%20CI%2FCD-blueviolet)](#quick-start)
 
 ---
+
+## Claude Code plugin (no API key)
+
+`/plugin marketplace add techdeveloper-org/ai-native-sdlc-engine` then `/plugin install sdlc-tools@techdeveloper-org`. Needs [uv](https://docs.astral.sh/uv/). See [plugins/sdlc-tools](plugins/sdlc-tools/README.md).
 
 ## What Is AI-Native SDLC Engine?
 
