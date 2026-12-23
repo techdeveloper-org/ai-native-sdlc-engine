@@ -9,6 +9,7 @@ Contains:
 """
 
 import logging
+import sys
 import time
 
 from sdlc_engine.routing.flow_state import FlowState
@@ -89,6 +90,9 @@ def preflight_guard_merge_node(state: FlowState) -> dict:
             logger and logger.log_validation_result(
                 "Level 0 (Pre-Flight Sanity Guard)", "Windows path handling", False, error_msg
             )
+
+        for line in new_errors:
+            print(f"[LEVEL 0] {line}", file=sys.stderr)
 
         if new_errors:
             updates["errors"] = new_errors

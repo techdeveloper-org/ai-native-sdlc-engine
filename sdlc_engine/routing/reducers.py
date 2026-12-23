@@ -9,9 +9,11 @@ def _keep_first_value(current_value, update_value):
     """Reducer for immutable fields - always keep the first value.
 
     Used for session_id and other fields that should never change.
-    This prevents LangGraph from complaining about multiple updates.
+    This prevents LangGraph from complaining about multiple updates. LangGraph
+    starts an annotated channel at its type's empty value ("", False, 0), so
+    any empty value counts as not set yet; otherwise the input never arrives.
     """
-    return current_value if current_value is not None else update_value
+    return current_value if current_value else update_value
 
 
 def _merge_lists(current_value, update_value):

@@ -280,7 +280,8 @@ def node_windows_path_check(state: FlowState) -> dict:
         any_fixable = False
         for py_file in _path_files[:PATH_SCAN_CAP]:
             try:
-                content = py_file.read_text(encoding="utf-8-sig", errors="replace")
+                raw = py_file.read_bytes()
+                content = raw.decode("utf-8-sig", errors="replace")
                 findings = analyze_source(content)
                 if not findings:
                     continue
@@ -292,12 +293,14 @@ def node_windows_path_check(state: FlowState) -> dict:
                     _logger.warning("Windows path in test file (not auto-fixed): %s:%d", rel, findings[0].line)
                     continue
                 issues.append(rel)
-                any_fixable = any_fixable or any(f.fixable for f in findings)
+                decodes = "\ufffd" not in content or "\ufffd".encode("utf-8") in raw
+                any_fixable = any_fixable or (decodes and any(f.fixable for f in findings))
                 for finding in findings:
                     if not finding.fixable:
                         _logger.warning("Windows path needs a manual fix: %s:%d %s", rel, finding.line, finding.reason)
             except OSError as exc:
-                _logger.debug("level-1: drive-detect read skipped: %s", exc)
+                _logger.warning("Windows path check could not read %s: %s", py_file, exc)
+                issues.append(py_file.name + " (unreadable)")
 
         updates["windows_path_violating_files"] = issues
         updates["windows_path_manual_only"] = bool(issues or truncated) and not any_fixable

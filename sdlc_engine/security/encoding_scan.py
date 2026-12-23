@@ -265,8 +265,9 @@ def _blocked_in_other_codec(body: bytes) -> Optional[Tuple[int, int, str]]:
         body: Content without BOM whose coding cookie is not UTF-8.
 
     Returns:
-        Optional[Tuple[int, int, str]]: Line, column and first non-ASCII
-            character of the file, or None when the file compiles or is ASCII.
+        Optional[Tuple[int, int, str]]: Line, column and offending character; the
+            character is empty when it cannot be identified. None when the file
+            compiles, is ASCII, or fails for a reason unrelated to its encoding.
     """
     if body.isascii() or b"\x00" in body:
         return None
@@ -276,11 +277,12 @@ def _blocked_in_other_codec(body: bytes) -> Optional[Tuple[int, int, str]]:
             compile(body, "<preflight>", "exec", dont_inherit=True)
     except SyntaxError as exc:
         text = body.decode("utf-8", errors="replace")
-        names_character = _CODEPOINT_IN_MESSAGE.search(exc.msg or "")
-        if not (names_character or _compiles(text) or blocking_character(text)):
+        found = blocking_character(text)
+        if found:
+            return found
+        if not (_CODEPOINT_IN_MESSAGE.search(exc.msg or "") or _compiles(text)):
             return None
-        first = next(c for c in body.decode("utf-8", errors="replace") if not c.isascii())
-        return exc.lineno or 1, max((exc.offset or 1) - 1, 0), first
+        return exc.lineno or 1, max((exc.offset or 1) - 1, 0), ""
     except (ValueError, RecursionError, MemoryError):
         return None
     return None
@@ -360,17 +362,18 @@ def scan_file_tokens(file_path: Path, content_bytes: bytes) -> List[EncodingViol
     if found is None:
         return []
     line, column, char = found
-    codepoint = f"U+{ord(char):04X}"
+    codepoint = f"U+{ord(char):04X}" if char else None
+    what = f"Character {codepoint}" if char else "The declared encoding"
     return [
         EncodingViolation(
             file_path=file_path,
             violation_type="DISRUPTIVE_CHAR",
             line_number=line,
             column=column,
-            character=char,
+            character=char or None,
             codepoint=codepoint,
             token_type="CODE",
-            description=f"Character {codepoint} at line {line}, column {column} stops the file compiling",
+            description=f"{what} at line {line}, column {column} stops the file compiling",
         )
     ]
 

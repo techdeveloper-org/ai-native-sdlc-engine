@@ -101,9 +101,9 @@ Each rewrite takes a backup first (fail-closed), writes atomically, is verified,
 | `encoding_manual_only` | `bool` | `True` when the check failed and no file has a safe rewrite |
 | `encoding_check_error` | `Optional[str]` | Concise violation summary reporting first 3 problem files per category (None on pass) |
 | `preflight_status` | `str` | `"OK"` (all checks passed) or `"FAILED"` (triggering recovery / HITL) |
-| `preflight_guard_errors` | `List[str]` | Cumulative error strings across Level 0 pre-flight guard checks ([] on all checks pass) |
+| `preflight_guard_errors` | `List[str]` | Error strings from the latest merge pass ([] on all checks pass); the `errors` field accumulates them |
 | `auto_fix_complete` | `bool` | `True` when preflight checks pass or auto-fix succeeds with zero residual errors; `False` otherwise |
 | `auto_fix_applied` | `List[str]` | Cumulative list of auto-fixes applied across recovery iterations |
-| `preflight_retry_count` | `int` | Pre-flight retry attempt counter (1..3) |
+| `preflight_retry_count` | `int` | Pre-flight retry attempt counter (reaches 4 when the attempts are used up) |
 | `preflight_fixes_applied` | `List[str]` | Applied repair notifications from current recovery run |
 | `preflight_fix_errors` | `List[str]` | Any fix, validation, or rollback errors encountered during recovery |

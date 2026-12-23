@@ -339,7 +339,7 @@ def output_node(state: FlowState) -> dict:
                 step_failures.append(key)
         if step_failures:
             final_status = "FAILED"
-        elif state.get(StepKeys.WARNINGS):
+        elif state.get(StepKeys.WARNINGS) or state.get(StepKeys.PREFLIGHT_STATUS) == "FAILED":
             final_status = "PARTIAL"
         else:
             final_status = "OK"

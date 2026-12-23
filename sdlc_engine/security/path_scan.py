@@ -24,6 +24,7 @@ _CANDIDATE = re.compile(r"(?<![A-Za-z0-9_\\?/])([A-Za-z]):\\")
 _BARE_DRIVE_ROOT = re.compile(r"""(?<![A-Za-z0-9_\\?/])[A-Z]:\\+(?=["'])""")
 _SEPARATORS = re.compile(r"\\+")
 _REGEX_SYNTAX = re.compile(r"\\(?:[.^$*+?()\[\]{}|]|[AZ]$|[dDsSwWbB](?:[+*{?$]|\\[dDsSwWbB]))")
+_NAME_WORD = re.compile(r"[A-Z0-9(&\-]")
 _SECOND_ITEM = re.compile(r"\s\\")
 _EATEN_ESCAPE = re.compile(r"^[CcDdEeGg]:[\t\n\r\x08\x0b\x0c](?=\S)")
 _DOUBLED_REGEX = re.compile(r"\\[dDsSwWbBAZ]|[$^]")
@@ -85,6 +86,25 @@ def _first_path(value: str) -> Optional[re.Match]:
         Optional[re.Match]: The match, or None when there is no drive path.
     """
     return next((m for m in _CANDIDATE.finditer(value) if not _is_lookalike(value, m)), None)
+
+
+def _runs_into_prose(tail: str) -> bool:
+    """Report whether a comment path is followed by prose holding more backslashes.
+
+    A space inside a directory name is accepted only when every word of that
+    name is capitalised, numbered or bracketed, as in ``Program Files (x86)``.
+
+    Args:
+        tail: Comment text from the drive letter to the end.
+
+    Returns:
+        bool: True when converting every backslash could change other text.
+    """
+    for segment in _SEPARATORS.split(tail)[1:-1]:
+        words = segment.split()
+        if len(words) > 1 and not all(_NAME_WORD.match(word) for word in words):
+            return True
+    return False
 
 
 def classify_value(value: str) -> Tuple[str, str]:
@@ -168,7 +188,9 @@ def _unparsed_findings(source: str, reason: str = "file has a syntax error") -> 
     return [
         Finding(number, "unparsed", False, reason)
         for number, line in enumerate(source.splitlines(), 1)
-        if _first_path(re.sub(r"[\"']", " ", line)) is not None or _BARE_DRIVE_ROOT.search(line)
+        if not (_MARKER.search(line.partition("#")[2]))
+        and _first_path(re.sub(r"[\"']", " ", line)) is not None
+        or _BARE_DRIVE_ROOT.search(line)
     ]
 
 
@@ -251,7 +273,10 @@ def _analyze_tree(tree: ast.AST, source: str) -> List[Finding]:
         match = _first_path(tok.string)
         if match is None or row in allowed:
             continue
-        action, reason = classify_value(_SEPARATORS.sub(lambda _: _BS, tok.string[match.start() :].rstrip()))
+        tail = tok.string[match.start() :].rstrip()
+        action, reason = classify_value(_SEPARATORS.sub(lambda _: _BS, tail))
+        if action == "fix" and _runs_into_prose(tail):
+            action, reason = "report", ""
         if action != "fix":
             findings.append(Finding(row, "comment", False, reason or "comment mixes a path with other text"))
             continue
