@@ -23,12 +23,27 @@ from sdlc_engine.routing.flow_state import FlowState
 from sdlc_engine.security.encoding_scan import UTF8_BOM, safe_rewrite, scan_file, scan_project_encodings, strip_boms
 from sdlc_engine.security.path_scan import is_advisory_file
 from sdlc_engine.security.scan_utils import is_within
-from sdlc_engine.session.backup_manager import BackupManager
+from sdlc_engine.session.backup_manager import BackupManager, is_safe_session_id
 from sdlc_engine.shared.logging.error_logger import ErrorLogger
 
 from .preflight_merge import MAX_PREFLIGHT_ATTEMPTS
 
 _logger = logging.getLogger(__name__)
+
+
+class _UnavailableBackup:
+    """Stand-in that refuses every backup, so no file is rewritten."""
+
+    def backup_file(self, *_args) -> bool:
+        """Report that no backup was taken.
+
+        Args:
+            *_args: Ignored backup details.
+
+        Returns:
+            bool: Always False.
+        """
+        return False
 
 
 def _atomic_write_text(file_path: Path, content: str, encoding: str = "utf-8") -> None:
@@ -422,11 +437,17 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
             retry status, and synchronized encoding integrity state keys.
     """
 
-    session_id = state.get("session_id") or f"preflight-{uuid.uuid4().hex[:12]}"
+    session_id = state.get("session_id")
+    if not is_safe_session_id(session_id):
+        session_id = f"preflight-{uuid.uuid4().hex[:12]}"
     backup_base_dir = state.get("backup_base_dir")
     log_base_dir = state.get("log_base_dir") or backup_base_dir
-    logger = ErrorLogger(session_id, log_base_dir=log_base_dir)
-    backup = BackupManager(session_id, backup_base_dir=backup_base_dir)
+    try:
+        logger = ErrorLogger(session_id, log_base_dir=log_base_dir)
+        backup = BackupManager(session_id, backup_base_dir=backup_base_dir)
+    except OSError:
+        _logger.error("Backup directory is unavailable; no file will be changed", exc_info=True)
+        logger, backup = None, _UnavailableBackup()
 
     fixed_issues = []
     fix_errors = []
@@ -723,6 +744,7 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
     response = {
         "preflight_fixes_applied": fixed_issues,
         "preflight_fix_errors": fix_errors,
+        "preflight_no_progress": nothing_changed,
         "preflight_ready_to_retry": True,
         "auto_fix_complete": not fix_errors and encoding_check,
         "auto_fix_applied": list(state.get("auto_fix_applied", [])) + fixed_issues,

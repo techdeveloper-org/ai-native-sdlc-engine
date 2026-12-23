@@ -48,7 +48,7 @@ A candidate is a drive letter, colon and backslash not preceded by a letter, dig
 Comments whose text from the drive letter onwards is one path.
 
 ### 3.2 Reported for a Manual Fix
-Every path in a code string (`str`, `bytes` or f-string), comments that mix a path with other text (including a comment where converting every backslash could change other words), unparseable files and non-UTF-8 files. Each is reported with file, line and reason. A program may depend on the exact characters of a string in ways no static analysis can rule out (even `open(p).name` returns them), so these are for a person to change.
+Every path in a code string (`str`, `bytes` or f-string), comments that mix a path with other text (including any comment where a directory holds a space outside a well-known Windows folder name such as `Program Files`), unparseable files and non-UTF-8 files. Each is reported with file, line and reason. A program may depend on the exact characters of a string in ways no static analysis can rule out (even `open(p).name` returns them), so these are for a person to change.
 
 ### 3.3 Safety Steps
 1. Fail-closed backup before any write, only for files that will change.

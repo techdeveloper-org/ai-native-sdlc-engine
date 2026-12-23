@@ -36,7 +36,8 @@ def route_after_preflight_guard(state: FlowState) -> Literal["ask_preflight_guar
         state.get(f"{name}_check", False) or state.get(f"{name}_manual_only", False)
         for name in ("windows_path", "encoding")
     )
-    return "level1_session" if manual_only else "ask_preflight_guard_fix"
+    stuck = manual_only or state.get("preflight_no_progress", False)
+    return "level1_session" if stuck else "ask_preflight_guard_fix"
 
 
 def route_after_preflight_guard_user_choice(state: FlowState) -> Literal["fix_preflight_guard", "level1_session"]:

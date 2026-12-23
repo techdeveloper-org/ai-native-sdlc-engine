@@ -335,7 +335,9 @@ def run_langgraph_engine(session_id: str = "", project_root: str = "", user_mess
         user_message = _capture_user_message()
     if session_id:
         session_id = _bind_hook_session({"session_id": session_id}) or session_id
-    else:
+    from sdlc_engine.session.backup_manager import is_safe_session_id
+
+    if not is_safe_session_id(session_id):
         session_id = _generate_session_id()
     if not project_root:
         project_root = _get_project_root()

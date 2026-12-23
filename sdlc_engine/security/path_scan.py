@@ -24,7 +24,16 @@ _CANDIDATE = re.compile(r"(?<![A-Za-z0-9_\\?/])([A-Za-z]):\\")
 _BARE_DRIVE_ROOT = re.compile(r"""(?<![A-Za-z0-9_\\?/])[A-Z]:\\+(?=["'])""")
 _SEPARATORS = re.compile(r"\\+")
 _REGEX_SYNTAX = re.compile(r"\\(?:[.^$*+?()\[\]{}|]|[AZ]$|[dDsSwWbB](?:[+*{?$]|\\[dDsSwWbB]))")
-_NAME_WORD = re.compile(r"[A-Z0-9(&\-]")
+_SPACED_FOLDERS = frozenset(
+    {
+        "program files",
+        "program files (x86)",
+        "my documents",
+        "documents and settings",
+        "application data",
+        "local settings",
+    }
+)
 _SECOND_ITEM = re.compile(r"\s\\")
 _EATEN_ESCAPE = re.compile(r"^[CcDdEeGg]:[\t\n\r\x08\x0b\x0c](?=\S)")
 _DOUBLED_REGEX = re.compile(r"\\[dDsSwWbBAZ]|[$^]")
@@ -89,10 +98,11 @@ def _first_path(value: str) -> Optional[re.Match]:
 
 
 def _runs_into_prose(tail: str) -> bool:
-    """Report whether a comment path is followed by prose holding more backslashes.
+    """Report whether a comment path may be followed by text holding backslashes.
 
-    A space inside a directory name is accepted only when every word of that
-    name is capitalised, numbered or bracketed, as in ``Program Files (x86)``.
+    Where a path ends inside a sentence cannot be decided in general, so a
+    directory between two backslashes may hold a space only when it is a
+    well-known Windows folder name.
 
     Args:
         tail: Comment text from the drive letter to the end.
@@ -100,11 +110,9 @@ def _runs_into_prose(tail: str) -> bool:
     Returns:
         bool: True when converting every backslash could change other text.
     """
-    for segment in _SEPARATORS.split(tail)[1:-1]:
-        words = segment.split()
-        if len(words) > 1 and not all(_NAME_WORD.match(word) for word in words):
-            return True
-    return False
+    return any(
+        len(segment.split()) > 1 and segment.lower() not in _SPACED_FOLDERS for segment in _SEPARATORS.split(tail)[1:-1]
+    )
 
 
 def classify_value(value: str) -> Tuple[str, str]:
@@ -188,9 +196,8 @@ def _unparsed_findings(source: str, reason: str = "file has a syntax error") -> 
     return [
         Finding(number, "unparsed", False, reason)
         for number, line in enumerate(source.splitlines(), 1)
-        if not (_MARKER.search(line.partition("#")[2]))
-        and _first_path(re.sub(r"[\"']", " ", line)) is not None
-        or _BARE_DRIVE_ROOT.search(line)
+        if not _MARKER.search(line.partition("#")[2])
+        and (_first_path(re.sub(r"[\"']", " ", line)) is not None or _BARE_DRIVE_ROOT.search(line))
     ]
 
 

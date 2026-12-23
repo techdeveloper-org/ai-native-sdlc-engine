@@ -3,10 +3,12 @@
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
 from langgraph.graph import END, START, StateGraph
 
+from sdlc_engine.pipeline.orchestrator import create_flow_graph, create_initial_state
 from sdlc_engine.routing.state_definition import FlowState
 from sdlc_engine.security import preflight_recovery
 from sdlc_engine.security.encoding_scan import UTF8_BOM
@@ -153,3 +155,59 @@ def test_entry_point_never_falls_back_to_the_current_directory(tmp_path: Path, f
     )
     assert done.returncode == 2
     assert "does not exist" in done.stderr
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [
+        "C:" + BS + "tmp; then type y" + BS + "n",
+        "C:" + BS + "Temp Then Press Y" + BS + "n Now",
+    ],
+)
+def test_ambiguous_comment_tails_are_never_rewritten(comment: str) -> None:
+    """Capitalised or punctuated words do not make prose a folder name.
+
+    Args:
+        comment: Comment text.
+    """
+    source = "# " + comment + "\n"
+    assert rewrite_source(source)[0] == source
+
+
+def test_path_ok_covers_a_bare_root_in_an_unparsed_file() -> None:
+    """The allow marker covers drive roots too."""
+    assert analyze_source('x = "C:' + BS + BS + '"  # path-ok\n(\n') == []
+
+
+@pytest.mark.parametrize("bad", ["..", "../../x", "a/b", "a" + BS + "b", ""])
+def test_unsafe_session_ids_never_enter_the_state(bad: str) -> None:
+    """A session id is used as a directory name, so it must be one.
+
+    Args:
+        bad: Unsafe identifier.
+    """
+    assert not create_initial_state(bad, ".", "m").get("session_id")
+
+
+def test_read_only_file_gets_one_fix_pass_in_the_graph(tmp_path: Path) -> None:
+    """A pass that changes nothing is not repeated.
+
+    Args:
+        tmp_path: Temporary project directory.
+    """
+    target = tmp_path / "m.py"
+    target.write_bytes(UTF8_BOM + b"x = 1\n")
+    target.chmod(0o444)
+    visited = []
+    try:
+        state = {"project_root": str(tmp_path), "session_id": "S-3"}
+        config = {"configurable": {"thread_id": "read-only"}, "recursion_limit": 60}
+        with mock.patch.object(preflight_recovery, "_atomic_write_bytes", side_effect=PermissionError("locked")):
+            for event in create_flow_graph().stream(state, config, stream_mode="updates"):
+                node = next(iter(event))
+                visited.append(node)
+                if node.startswith("level1"):
+                    break
+    finally:
+        target.chmod(0o644)
+    assert visited.count("fix_preflight_guard") == 1

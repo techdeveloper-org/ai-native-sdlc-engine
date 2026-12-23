@@ -100,6 +100,7 @@ from sdlc_engine.security import (
     node_windows_path_check,
     preflight_guard_merge_node,
 )
+from sdlc_engine.session.backup_manager import is_safe_session_id
 from sdlc_engine.shared.logging.logger_factory import get_logger
 from sdlc_engine.standards.integration import apply_standards_at_step
 
@@ -830,7 +831,7 @@ def create_initial_state(session_id: str = "", project_root: str = "", user_mess
     # All other fields will be created/updated by nodes
     initial_state = FlowState(
         # Immutable session info - session_id left for node_session_loader unless provided
-        **({"session_id": session_id} if session_id else {}),
+        **({"session_id": session_id} if is_safe_session_id(session_id) else {}),
         timestamp=datetime.now().isoformat(),
         project_root=project_root,
         # User input - NEVER MODIFIED - this is the original prompt for Claude
