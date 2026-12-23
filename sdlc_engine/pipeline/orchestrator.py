@@ -832,6 +832,8 @@ def create_initial_state(session_id: str = "", project_root: str = "", user_mess
     initial_state = FlowState(
         # Immutable session info - session_id left for node_session_loader unless provided
         **({"session_id": session_id} if is_safe_session_id(session_id) else {}),
+        preflight_no_progress=False,
+        preflight_retry_count=0,
         timestamp=datetime.now().isoformat(),
         project_root=project_root,
         # User input - NEVER MODIFIED - this is the original prompt for Claude

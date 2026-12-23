@@ -211,3 +211,9 @@ def test_read_only_file_gets_one_fix_pass_in_the_graph(tmp_path: Path) -> None:
     finally:
         target.chmod(0o644)
     assert visited.count("fix_preflight_guard") == 1
+
+
+def test_a_new_run_starts_with_clean_retry_state() -> None:
+    """A saved state from an earlier run must not suppress the next fix pass."""
+    state = create_initial_state("S-4", ".", "m")
+    assert (state["preflight_no_progress"], state["preflight_retry_count"]) == (False, 0)
