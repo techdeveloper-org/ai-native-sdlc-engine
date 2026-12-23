@@ -9,6 +9,7 @@ Contains:
 """
 
 import logging
+import os
 import sys
 import time
 
@@ -112,3 +113,73 @@ def preflight_guard_merge_node(state: FlowState) -> dict:
         updates,
     )
     return updates
+
+
+def _preflight_summary(state: FlowState) -> str:
+    """Describe what Level 0 could not fix.
+
+    Args:
+        state: Flow state after the last pre-flight pass.
+
+    Returns:
+        str: One line per failing check, followed by the fix errors.
+    """
+    lines = [f"  - {error}" for error in state.get("preflight_guard_errors") or []]
+    lines += [f"  - {error}" for error in state.get("preflight_fix_errors") or []]
+    return "[LEVEL 0] These problems need a person:\n" + "\n".join(lines or ["  - see the log"])
+
+
+def preflight_guard_escalate_node(state: FlowState) -> dict:
+    """Hand unresolved pre-flight failures to a person before Level 1 starts.
+
+    With a terminal the person chooses to continue or abort, unless they already
+    chose to skip. Without one the run continues, or stops when
+    ``SDLC_STRICT_PREFLIGHT=1``. The summary is also appended to
+    ``GITHUB_STEP_SUMMARY`` when that is set.
+
+    Args:
+        state: Flow state leaving Level 0.
+
+    Returns:
+        dict: ``preflight_status`` set to ``BLOCKED`` to stop the run, else nothing.
+    """
+    if state.get("preflight_status") == "OK":
+        return {}
+
+    summary = _preflight_summary(state)
+    print(summary, file=sys.stderr)
+    step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if step_summary:
+        try:
+            with open(step_summary, "a", encoding="utf-8") as handle:
+                handle.write(summary + "\n")
+        except OSError:
+            logging.getLogger(__name__).warning("Could not write the CI step summary", exc_info=True)
+
+    interactive = not os.environ.get("CI") and sys.stdin.isatty() and sys.stdout.isatty()
+    if interactive:
+        if state.get("preflight_user_choice") == "skip":
+            return {}
+        try:
+            abort = input("Continue anyway, or abort? [continue/abort]: ").strip().lower() == "abort"
+        except (EOFError, KeyboardInterrupt):
+            abort = True
+    else:
+        abort = os.environ.get("SDLC_STRICT_PREFLIGHT") == "1"
+
+    if not abort:
+        return {}
+    print("[LEVEL 0] Run stopped. Fix the files above and run again.", file=sys.stderr)
+    return {"preflight_status": "BLOCKED"}
+
+
+def route_after_preflight_guard_escalate(state: FlowState) -> str:
+    """Stop a blocked run; otherwise start Level 1.
+
+    Args:
+        state: Flow state after escalation.
+
+    Returns:
+        str: ``sdlc_output`` when blocked, else ``level1_session``.
+    """
+    return "sdlc_output" if state.get("preflight_status") == "BLOCKED" else "level1_session"

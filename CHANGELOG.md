@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.6.0] - 2026-12-23
+
+### Added
+- Level 0 escalation gate (#368): unresolved pre-flight problems are listed; a terminal run asks to continue or abort, a headless run continues, and `SDLC_STRICT_PREFLIGHT=1` stops it with exit code 1.
+
+### Fixed
+- A comment tail such as `C:\tmp,or\t` is reported instead of rewritten.
+
+---
+
 ## [2.5.1] - 2026-12-23
 
 ### Fixed

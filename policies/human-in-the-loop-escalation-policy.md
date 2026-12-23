@@ -1,16 +1,16 @@
 # Human-in-the-Loop Escalation & Safety Guardrails Policy
 
-**Version:** 1.0.0  
-**Authority:** `harness-engineering-architect` (`claude-global-library`)  
-**Mandatory Skills:** `agent-loop-lifecycle-core`, `gate-calibration-scoring-core`, `stop-condition-budget-control-core`  
-**Priority:** 🔴 CRITICAL — Pipeline STOP Gates & Safety Boundaries  
-**Status:** 🟢 ENFORCED & ACTIVE  
+**Version:** 1.0.0
+**Authority:** `harness-engineering-architect` (`claude-global-library`)
+**Mandatory Skills:** `agent-loop-lifecycle-core`, `gate-calibration-scoring-core`, `stop-condition-budget-control-core`
+**Priority:** 🔴 CRITICAL — Pipeline STOP Gates & Safety Boundaries
+**Status:** PARTIAL. Only the Level 0 gate is implemented (`preflight_guard_escalate`: ask with a terminal; headless continues, or stops with `SDLC_STRICT_PREFLIGHT=1`). The confidence score, the five hard triggers, the 10 minute timeout and headless abort by default are not implemented.
 
 ---
 
 ## 1. Executive Summary & Calibration Philosophy
 
-The **AI-Native SDLC Engine** balances high-throughput autonomous execution with rock-solid production safety. 
+The **AI-Native SDLC Engine** balances high-throughput autonomous execution with rock-solid production safety.
 
 Rather than imposing a uniform, slow human wait at every trivial step, the harness uses a calibrated approach:
 - **Machine-Checkable Gates**: Auto-approved when verified evidence clears statistical confidence thresholds.

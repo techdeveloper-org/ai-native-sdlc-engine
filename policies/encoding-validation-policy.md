@@ -85,7 +85,8 @@ Each rewrite takes a backup first (fail-closed), writes atomically, is verified,
   - `[auto-fix]`: Apply the rewrites in section 3.
   - `[skip]`: Proceed with current files (logs non-blocking warnings).
 - **Headless & CI/CD Default:** When `sys.stdin.isatty() == False`, automatically defaults to `auto-fix` for repairable violations, preventing pipeline stalls.
-- **After the last attempt:** `preflight_fatal_failure = True` is set and the pipeline continues to Level 1. No pipeline step acts on this flag, and there is no automatic human escalation. Manual-only findings and passes that change nothing do not set it.
+- **Unfixed problems:** before Level 1, a run with a terminal asks to continue or abort (unless the person already chose skip). A headless run continues with a list of the files, or stops with exit code 1 when `SDLC_STRICT_PREFLIGHT=1`.
+- **After the last attempt:** `preflight_fatal_failure = True` is set and the pipeline continues to Level 1. Manual-only findings and passes that change nothing do not set it.
 - **State Synchronization:** On successful check pass or verified auto-fix completion, `preflight_guard_merge_node` cleanses all error flags and registers `encoding_check = True`.
 
 ---

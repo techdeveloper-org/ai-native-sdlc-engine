@@ -10,7 +10,12 @@ from .encoding_scan import (
     scan_project_encodings,
     validate_binary_utf8,
 )
-from .preflight_merge import MAX_PREFLIGHT_ATTEMPTS, preflight_guard_merge_node
+from .preflight_merge import (
+    MAX_PREFLIGHT_ATTEMPTS,
+    preflight_guard_escalate_node,
+    preflight_guard_merge_node,
+    route_after_preflight_guard_escalate,
+)
 from .preflight_nodes import node_encoding_validation, node_unicode_fix, node_windows_path_check
 from .preflight_recovery import ask_preflight_guard_fix, fix_preflight_guard_issues
 from .secrets_manager import validate_secrets
@@ -25,7 +30,9 @@ __all__ = [
     "scan_project_encodings",
     "validate_binary_utf8",
     "MAX_PREFLIGHT_ATTEMPTS",
+    "preflight_guard_escalate_node",
     "preflight_guard_merge_node",
+    "route_after_preflight_guard_escalate",
     "node_encoding_validation",
     "node_unicode_fix",
     "node_windows_path_check",
