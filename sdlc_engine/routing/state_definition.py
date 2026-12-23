@@ -105,6 +105,7 @@ class FlowState(TypedDict, total=False):
     encoding_disruptive_files: List[str]  # files with disruptive syntax characters
 
     # Windows path scan results
+    windows_path_manual_only: bool  # no Windows path finding can be auto-fixed, so retrying is pointless
     windows_path_violating_files: List[str]  # files containing hardcoded Windows backslash paths
 
     # ===========================================================================

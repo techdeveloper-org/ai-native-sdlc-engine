@@ -19,6 +19,9 @@ from typing import FrozenSet, Iterator
 _logger = logging.getLogger(__name__)
 
 DEFAULT_SCAN_CAP: int = 500
+
+PATH_SCAN_CAP: int = 5000
+"""Ceiling for the Windows path check, which fails rather than truncate silently."""
 """Maximum number of files a single scan pass will yield.
 
 The cap is a bounded-work guarantee for the T = 0 pre-flight stage, not a
@@ -87,11 +90,7 @@ def iter_project_py_files(
         return
 
     for root, dirnames, filenames in os.walk(project_root):
-        dirnames[:] = sorted(
-            d
-            for d in dirnames
-            if d not in VENDOR_DIR_NAMES and not d.endswith(".egg-info")
-        )
+        dirnames[:] = sorted(d for d in dirnames if d not in VENDOR_DIR_NAMES and not d.endswith(".egg-info"))
         for filename in sorted(filenames):
             if not filename.lower().endswith(".py"):
                 continue

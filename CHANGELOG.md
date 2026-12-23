@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.3.0] - 2026-12-23
+
+### Fixed
+- Windows path check and auto-fix rebuilt on one whole-literal analyser (#358): no partial conversions, BOM and CRLF preserved, `bytes` and split literals handled, regex-like values no longer rewritten, truncated scans fail instead of passing.
+
+### Changed
+- Paths embedded in longer strings, value-sensitive literals, f-strings and unparseable files are reported instead of rewritten; test files only warn; `path-ok` exempts a line. Manual-only findings are not retried.
+
+---
+
 ## [2.2.2] - 2026-12-23
 
 ### Fixed

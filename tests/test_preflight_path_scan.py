@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from sdlc_engine.security.path_scan import DRIVE_PATH_RE, get_docstring_spans, has_drive_path, is_drive_path_match
+from sdlc_engine.security.path_scan import has_drive_path
 from sdlc_engine.security.preflight_merge import preflight_guard_merge_node
 from sdlc_engine.security.preflight_recovery import _load_failure_kb, _safe_rel_path, fix_preflight_guard_issues
 
@@ -126,30 +126,6 @@ class TestTheCheckIsNotVacuous:
         assert has_drive_path(REAL_PATH_SOURCE) != has_drive_path(ESCAPE_ONLY_SOURCE)
 
 
-class TestIsDrivePathMatch:
-    """Validate canonical is_drive_path_match regex match classification."""
-
-    def test_rejects_escape_sequences_following_colons(self):
-        """Matches like f:\\n, C:\\t, C:\\r, C:\\0 must be recognized as escape sequences."""
-        for esc in ["n", "t", "r", "0", "b", "f", "v"]:
-            text = f"as f:\\{esc}   tail"
-            m = DRIVE_PATH_RE.search(text)
-            assert m is not None
-            assert is_drive_path_match(m) is False
-
-    def test_accepts_genuine_windows_drive_paths(self):
-        """Standard Windows drive paths must be confirmed as genuine drive paths."""
-        for path_str in [
-            "C:\\Users\\techd",
-            "D:\\workspace\\project",
-            "C:\\new_folder\\file.py",
-            "C:\\test\\sub",
-        ]:
-            m = DRIVE_PATH_RE.search(path_str)
-            assert m is not None
-            assert is_drive_path_match(m) is True
-
-
 class TestInlineCommentInspection:
     """Inspect comments for hardcoded drive paths."""
 
@@ -162,22 +138,6 @@ class TestInlineCommentInspection:
         """Comments containing colon-escape patterns must not trigger false positives."""
         source = "x = 1  # format as f:\\n    done\n"
         assert has_drive_path(source) is False
-
-
-class TestDocstringSpans:
-    """Verify coordinate extraction for docstring character spans."""
-
-    def test_extracts_module_and_function_spans(self):
-        """Computes accurate character spans covering docstrings across definitions."""
-        code = '"""Module doc."""\nx = 1\ndef func():\n    """Func doc."""\n    return x\n'
-        spans = get_docstring_spans(code)
-        assert len(spans) == 2
-        assert code[spans[0][0] : spans[0][1]] == '"""Module doc."""'
-        assert code[spans[1][0] : spans[1][1]] == '"""Func doc."""'
-
-    def test_returns_empty_spans_on_syntax_error(self):
-        """Gracefully returns empty list when source cannot be parsed into AST."""
-        assert get_docstring_spans("def broken(:") == []
 
 
 class TestPreflightRecoveryHardening:

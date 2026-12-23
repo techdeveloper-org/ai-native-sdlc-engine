@@ -1,6 +1,6 @@
 # Windows Path Validation Policy (Level 0 Pre-Flight Guard)
 
-**Version:** 2.1.0
+**Version:** 2.2.0
 **Priority:** HIGH
 **Status:** ACTIVE
 **Stage:** Level 0 (Pre-Flight Sanity Guard, T = 0)
@@ -21,63 +21,52 @@ Hardcoded Windows-style paths (`C:\Users\...`, `D:\projects\...`) in Python sour
 
 ## 2. Detection Engine Architecture
 
-The scan inspects up to **500 project Python files** using a dual-pass AST and regex analyzer:
+Detection and auto-fix share one analyser, `sdlc_engine/security/path_scan.py`, so they cannot disagree. The scan covers up to **5000 project Python files**; if there are more, the check **fails** and says so rather than passing unchecked files.
 
 ### 2.1 Vendor Directory Exclusion
-The scanner automatically isolates and ignores 19 vendor, virtual environment, session, and cache directories:
-`.venv`, `venv`, `env`, `node_modules`, `site-packages`, `.git`, `__pycache__`, `dist`, `build`, `.tox`, `.mypy_cache`, `.pytest_cache`, `.eggs`, `sessions`, `.sdlc`, `.claude`, `.gemini`, `.ruff_cache`, `.hypothesis`, and `*.egg-info`.
+19 vendor, virtual environment, session and cache directories are ignored: `.venv`, `venv`, `env`, `node_modules`, `site-packages`, `.git`, `__pycache__`, `dist`, `build`, `.tox`, `.mypy_cache`, `.pytest_cache`, `.eggs`, `sessions`, `.sdlc`, `.claude`, `.gemini`, `.ruff_cache`, `.hypothesis`, and `*.egg-info`.
 
-### 2.2 AST-Based Constant Value Inspection
-- Files are parsed into an Abstract Syntax Tree via `ast.parse`.
-- String literal **values** are inspected directly (`iter_string_values()`), resolving escape sequences so that `\n`, `\t`, `\r` can never be mistaken for path separators.
-- **Docstring Bypass:** The first string statement of modules, classes, and functions (`_docstring_nodes()`) is explicitly bypassed, allowing example drive paths in documentation.
-- **Comment Scan (Standalone & Inline):** All comments (standalone `# comment` and inline code comments `x = 1 # C:\path`) are tokenized via `tokenize.tokenize` and checked against `is_drive_path_match()`.
-- **SyntaxError Fallback:** If `ast.parse` encounters a `SyntaxError`, the engine safely falls back to raw-regex scanning on the source lines, filtered through `is_drive_path_match()`.
+### 2.2 What Is Inspected
+- `str` and `bytes` literal **values**, f-string text, and comments.
+- Docstrings are ignored.
+- A file with a syntax error is scanned line by line and only reported.
 
-### 2.3 Detection Regular Expression
-```regex
-(?<![A-Za-z0-9_\\?])([A-Za-z]):(\\\\|\\)((?:[A-Za-z0-9_\-\.\\/()+@#$~{}[\]]| (?![ \-\/]|[A-Za-z]:[\\/]))*)
-```
-- **Capturing Groups:** Group 1 (`drive`), Group 2 (`sep`), Group 3 (`rest`) enable symmetric validation and replacement.
-- **Escape Sequence Rejection:** `is_drive_path_match()` canonical helper rejects matches where `sep == "\\"` and `rest` starts with `"ntr0bfv"` followed by whitespace or delimiters.
-- **Verbatim Win32 Bypass:** Negative lookbehind `(?<![A-Za-z0-9_\\?])` exempts verbatim namespaces (`\\?\C:\...`).
-- **Path Special Character Support:** Character class includes `()+@#$~{}[\]` supporting real-world Windows directories (e.g. `Program Files (x86)`).
-- **UNC Exemption:** UNC network shares (`\\server\share`) are excluded as they contain no drive letters.
-- **URL / URI Exemption:** Standard schemes (`file:///C:/`, `https://`) pass cleanly.
+### 2.3 Is It a Path?
+A candidate is a drive letter, colon and backslash not preceded by a letter, digit, `_`, `?`, `\` or `/` (so UNC, `\\?\` and URL forms are exempt). It is ignored when it is an escape or label (`f:\n`), a lowercase drive with nothing after it (`y:\`), followed by a space or a regex class with a quantifier, or when the first segment has no letter or digit.
+
+### 2.4 Exemptions
+- A `path-ok` comment on any line of the literal.
+- Test files (`tests/`, `test/`, `test_*.py`, `*_test.py`, `conftest.py`): findings only warn and are never rewritten.
 
 ---
 
 ## 3. Auto-Fix Strategy & Transactional Rollback
 
-When violations are detected, `fix_preflight_guard_issues` executes an atomic repair pipeline:
-1. **Docstring Span Protection:**
-   - Computes character coordinate spans of all docstrings using `get_docstring_spans()`.
-   - Any drive path match falling within docstring spans is preserved untouched, preventing whole-file regex mutation of documentation examples.
-2. **Pre-Modification Backup (Fail-Closed):**
-   - Exact byte-for-byte backup via `BackupManager` with microsecond timestamp + UUID suffix when `backup` is available.
-   - Backup is created **only** for files confirmed to contain violations (eliminating backup amplification DoS).
-   - If backup creation returns `False` (disk full, permission denied), file modification is immediately aborted.
-3. **Escaped String & Drive Path Normalization:**
-   - Normalizes matched drive paths to forward slashes (`C:/...`) via symmetric `is_drive_path_match()` filtering.
-   - Handles single (`C:\`) and double (`C:\\`) backslashes cleanly without creating malformed double forward slashes (`C://`).
-   - Preserves multi-argument boundaries on a single line and legitimate escapes (`\n`, `\t`, etc.).
-4. **Atomic File Writeback:**
-   - Writes to a temporary sibling file (`.filename.tmp.PID_TID_UUID`) and replaces target via `os.replace` to prevent file truncation on process interruption and Windows sharing violations (`WinError 32`).
-5. **AST Validation & Fail-Closed Recovery:**
-   - Validates post-fix syntax via `compile(content, file, "exec")` or `backup.validate_file_integrity()`.
-   - On syntax failure: Immediate non-destructive rollback via `backup.restore_file()` or in-memory original content rewrite.
-   - On success: Emits unified diff to `sessions/{session_id}/backup/diffs/{step}_{label}_{timestamp}.diff` with thread-safe temporary files.
-6. **Encoding:** Reads with `utf-8-sig` (handling BOMs transparently); writes with UTF-8 without BOM.
+**Invariant:** a literal is converted completely, with the result proven to differ only in its separators, or it is left byte-identical and reported with file, line and reason.
+
+### 3.1 Converted
+A literal whose whole value is one path (including non-ASCII folder names, `& , ' = ^ !`, `bytes` and implicit concatenation), and comments.
+
+### 3.2 Reported for a Manual Fix
+Path embedded in a longer string; several paths in one string (for example a `copy` command); a value (or the name it is assigned to in the same file) used in a comparison, `match` pattern, `+` expression, `re`/`subprocess`/`os.system` call or string-matching method; regex syntax (this includes folder names such as `\.ssh` or `$RECYCLE.BIN`, which are reported rather than risked); f-strings; regex-like values; control characters; unparseable files; non-UTF-8 files.
+
+### 3.3 Safety Steps
+1. Fail-closed backup before any write, only for files that will change.
+2. Splice the new text into the original bytes; the BOM and line endings are preserved.
+3. Verify that the syntax tree differs from the original only in the converted values, then `compile()`. On failure nothing is written.
+4. Atomic writeback through a temporary sibling file and `os.replace`.
+5. On post-write validation failure, restore from backup.
 
 ---
 
 ## 4. Recovery Loop & Bounds
 
-- **Retry Budget:** `MAX_PREFLIGHT_ATTEMPTS = 3` (enforced in graph routing / `ask_preflight_guard_fix` interactive recovery node).
-- **Interactive Resolution:** Interactive terminals (`sys.stdin.isatty() == True`) offer `[auto-fix/skip]` choices.
-- **Non-Interactive Hook Default:** Automatically defaults to `auto-fix` when `sys.stdin.isatty() == False`, preventing CLI hangs.
-- **Failure Escalation:** On 3 failed attempts, marks `preflight_fatal_failure = True` and forces continuation to Level 1 with logged warnings.
-- **State Cleanup:** On successful check pass, `preflight_guard_merge_node` explicitly clears `preflight_guard_errors = []`, preventing stale error retention across retry iterations.
+- **Retry Budget:** `MAX_PREFLIGHT_ATTEMPTS = 3` (enforced in graph routing / `ask_preflight_guard_fix`).
+- **Interactive Resolution:** interactive terminals offer `[auto-fix/skip]`.
+- **Non-Interactive Default:** `auto-fix` when `sys.stdin.isatty() == False`.
+- **Failure Escalation:** after 3 attempts, including when a fix attempt leaves errors, `preflight_fatal_failure = True` is set and the run continues to Level 1 with warnings.
+- **Manual-Only Findings:** when the path check is the only failure and nothing is auto-fixable, the run goes straight to Level 1 with the findings logged; no retries.
+- **State Cleanup:** on a passing check, `preflight_guard_merge_node` clears `preflight_guard_errors`.
 
 ---
 

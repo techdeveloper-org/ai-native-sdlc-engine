@@ -198,23 +198,21 @@ class TestWindowsPathIntegration:
         assert "C:/projects/core/utils/file.py" in fixed_content
         assert SEP not in fixed_content
 
-    def test_integration_autofix_multi_path_line_clean(self, isolated_workspace, force_windows_platform):
-        """Positive: Line with multiple drive paths normalizes both without greedy swallowing."""
+    def test_integration_multi_path_command_is_reported_not_rewritten(self, isolated_workspace, force_windows_platform):
+        """Negative: A command holding several paths is left byte-identical and reported."""
         proj, logs = isolated_workspace
         target = proj / "multi.py"
-        target.write_text(
-            'CMD = r"copy C:' + SEP + "data" + SEP + "a.txt D:" + SEP + "backup" + SEP + 'b.txt"\n',
-            encoding="utf-8",
-        )
+        original = 'CMD = r"copy C:' + SEP + "data" + SEP + "a.txt D:" + SEP + "backup" + SEP + 'b.txt"\n'
+        target.write_text(original, encoding="utf-8")
         state = {
             "session_id": "test_multi",
             "project_root": str(proj),
             "windows_path_check": False,
         }
-        fix_preflight_guard_issues(state)
-        fixed_content = target.read_text(encoding="utf-8")
-        assert "C:/data/a.txt" in fixed_content
-        assert "D:/backup/b.txt" in fixed_content
+        result = fix_preflight_guard_issues(state)
+        assert target.read_text(encoding="utf-8") == original
+        assert result["auto_fix_complete"] is False
+        assert any("multi.py:1" in err for err in result["preflight_fix_errors"])
 
     def test_integration_non_windows_platform_skips_cleanly(self, isolated_workspace, monkeypatch):
         """Positive: Non-Windows platform returns SKIP status without inspecting files."""
@@ -355,7 +353,9 @@ class TestWindowsPathIntegration:
         assert "CAPS.PY" in names
         assert "Mixed.Py" in names
 
-    def test_integration_runtime_verifier_preflight_to_level1_transition(self, isolated_workspace, force_windows_platform):
+    def test_integration_runtime_verifier_preflight_to_level1_transition(
+        self, isolated_workspace, force_windows_platform
+    ):
         """Invariant: Successful preflight merge satisfies RuntimeVerifier transition precondition."""
         from sdlc_engine.quality.runtime_verification.verifier import RuntimeVerifier
 
