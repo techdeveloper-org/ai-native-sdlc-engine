@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.2.2] - 2026-12-23
+
+### Fixed
+- KG catalogue counts in tests re-measured against claude-global-library 29.149.0, and a dead link removed from the testing guide (#356).
+
+---
+
 ## [2.2.1] - 2026-12-23
 
 ### Fixed
