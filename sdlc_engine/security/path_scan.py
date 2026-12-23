@@ -1,9 +1,8 @@
 """Drive-path analysis for the Level 0 Windows path check and its auto-fix.
 
-Detection and fixing share this module so they cannot disagree. A decision is
-made about a whole literal, never a fragment of one: a literal is either
-converted completely, with the result proven to differ only in its separators,
-or left byte-for-byte untouched and reported with a reason.
+Detection and fixing share this module so they cannot disagree. Only comments
+are rewritten. A path in a code string is reported and never changed, because no
+static analysis can prove that a program does not depend on its characters.
 
 Drive paths are never spelled out literally in this module, because the module
 is scanned by its own rule.
@@ -16,7 +15,7 @@ import tokenize
 import warnings
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import Dict, List, Optional, Set, Tuple, Union
+from typing import List, Optional, Set, Tuple
 
 ALLOW_MARKER = "path-ok"
 
@@ -30,14 +29,8 @@ _EATEN_ESCAPE = re.compile(r"^[CcDdEeGg]:[\t\n\r\x08\x0b\x0c](?=\S)")
 _DOUBLED_REGEX = re.compile(r"\\[dDsSwWbBAZ]|[$^]")
 _MARKER = re.compile(r"(?<![\w-])" + ALLOW_MARKER + r"(?![\w-])")
 _FORBIDDEN = re.compile(r'[<>:"|?*]')
-_TOKEN_PARTS = re.compile(r"(?s)^([A-Za-z]*)(\"\"\"|'''|\"|')(.*)\2$")
-_SENSITIVE_MODULES = ("re", "subprocess", "fnmatch")
 _DOCSTRING_OWNERS = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
-_VALUE_SENSITIVE_METHODS = frozenset(
-    "startswith endswith split rsplit replace partition rpartition find rfind index count "
-    "strip lstrip rstrip match fullmatch search sub subn compile findall finditer "
-    "removeprefix removesuffix __eq__ __ne__ __contains__ fnmatch fnmatchcase".split()
-)
+CODE_REASON = "code strings are never rewritten; use forward slashes or pathlib"
 
 
 @dataclass(frozen=True)
@@ -47,11 +40,10 @@ class Finding:
     Attributes:
         line: 1-based line number.
         kind: ``str``, ``bytes``, ``fstring``, ``comment`` or ``unparsed``.
-        fixable: True when the auto-fix can convert it safely.
-        reason: Why it cannot be converted; empty when fixable.
-        span: UTF-8 byte offsets of the text to replace when fixable.
+        fixable: True for a comment the auto-fix can convert.
+        reason: Why it is left to a person; empty when fixable.
+        span: UTF-8 byte offsets of the comment to replace when fixable.
         replacement: Replacement text for ``span``.
-        value: New literal value the rewrite must produce, for ``str`` and ``bytes``.
     """
 
     line: int
@@ -60,7 +52,6 @@ class Finding:
     reason: str = ""
     span: Tuple[int, int] = (0, 0)
     replacement: str = ""
-    value: Union[str, bytes, None] = None
 
 
 def _is_lookalike(value: str, match: re.Match) -> bool:
@@ -145,142 +136,6 @@ def _docstring_nodes(tree: ast.AST) -> Set[int]:
     return found
 
 
-def _sensitive_imports(tree: ast.AST) -> Tuple[Set[str], Set[str]]:
-    """Resolve local names of modules and functions that consume exact characters.
-
-    Args:
-        tree: Parsed module.
-
-    Returns:
-        Tuple[Set[str], Set[str]]: Module aliases and directly imported function names.
-    """
-    modules = set(_SENSITIVE_MODULES)
-    functions: Set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            modules.update(a.asname for a in node.names if a.asname and a.name in _SENSITIVE_MODULES)
-        elif isinstance(node, ast.ImportFrom) and node.module in _SENSITIVE_MODULES:
-            functions.update(a.asname or a.name for a in node.names)
-    return modules, functions
-
-
-def _sensitive_expressions(tree: ast.AST) -> List[ast.AST]:
-    """Collect the expressions whose exact characters change program behaviour.
-
-    Args:
-        tree: Parsed module.
-
-    Returns:
-        List[ast.AST]: Operands of comparisons, patterns, concatenations and matching calls.
-    """
-    modules, functions = _sensitive_imports(tree)
-    roots: List[ast.AST] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Compare):
-            roots.extend([node.left, *node.comparators])
-        elif type(node).__name__ == "MatchValue":
-            roots.append(node)
-        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-            roots.extend([node.left, node.right])
-        elif isinstance(node, ast.Call):
-            arguments = [*node.args, *(k.value for k in node.keywords)]
-            func = node.func
-            if isinstance(func, ast.Name) and func.id in functions | _VALUE_SENSITIVE_METHODS:
-                roots.extend(arguments)
-            elif isinstance(func, ast.Attribute):
-                owner = func.value.id if isinstance(func.value, ast.Name) else ""
-                if func.attr in _VALUE_SENSITIVE_METHODS:
-                    roots.extend([func.value, *arguments])
-                elif owner in modules or (owner == "os" and func.attr in ("system", "popen")):
-                    roots.extend(arguments)
-    return roots
-
-
-def _value_sensitive(tree: ast.AST) -> Set[int]:
-    """Collect literals whose exact characters change program behaviour.
-
-    A literal counts when it sits in such an expression itself, or is assigned
-    to a name that does.
-
-    Args:
-        tree: Parsed module.
-
-    Returns:
-        Set[int]: ``id()`` of the sensitive constant nodes.
-    """
-    nodes = [inner for root in _sensitive_expressions(tree) for inner in ast.walk(root)]
-    names = {n.id for n in nodes if isinstance(n, ast.Name)}
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            if any(isinstance(t, ast.Name) and t.id in names for t in targets):
-                nodes.extend(ast.walk(node.value))
-    return {id(n) for n in nodes if isinstance(n, ast.Constant)}
-
-
-def _rewrite_token(token: str) -> Optional[str]:
-    """Convert the separators of one string token and prove the result.
-
-    Args:
-        token: Source text of a single string token.
-
-    Returns:
-        Optional[str]: New token text, or None when the value would change by
-        anything other than its separators.
-    """
-    parts = _TOKEN_PARTS.match(token)
-    if not parts:
-        return None
-    prefix, quote, body = parts.groups()
-    pattern = r"\\+" if "r" in prefix.lower() else r"(?:\\\\)+|\\(?![\"'])"
-    rewritten = prefix + quote + re.sub(pattern, "/", body) + quote
-    try:
-        old, new = ast.literal_eval(token), ast.literal_eval(rewritten)
-    except (SyntaxError, ValueError):
-        return None
-    return rewritten if new == _with_forward_slashes(old) else None
-
-
-def _with_forward_slashes(value: Union[str, bytes]) -> Union[str, bytes]:
-    """Replace each run of backslashes with one forward slash.
-
-    Args:
-        value: Text or bytes.
-
-    Returns:
-        Union[str, bytes]: Converted value of the same type.
-    """
-    if isinstance(value, bytes):
-        return _SEPARATORS.sub("/", value.decode("latin-1")).encode("latin-1")
-    return _SEPARATORS.sub("/", value)
-
-
-def _rewrite_literal(segment: str) -> Optional[str]:
-    """Rewrite every string token inside one literal, including implicit concatenation.
-
-    Args:
-        segment: Exact source text of the literal node.
-
-    Returns:
-        Optional[str]: New source text, or None when any piece cannot be converted.
-    """
-    wrapped = "(" + segment + ")"
-    starts = [0]
-    for line in io.StringIO(wrapped, newline=""):
-        starts.append(starts[-1] + len(line))
-    edits = []
-    for tok in tokenize.generate_tokens(io.StringIO(wrapped, newline="").readline):
-        if tok.type != tokenize.STRING:
-            continue
-        rewritten = _rewrite_token(tok.string)
-        if rewritten is None:
-            return None
-        edits.append((starts[tok.start[0] - 1] + tok.start[1], starts[tok.end[0] - 1] + tok.end[1], rewritten))
-    for start, end, text in reversed(edits):
-        wrapped = wrapped[:start] + text + wrapped[end:]
-    return wrapped[1:-1] if edits else None
-
-
 def _comments(source: str) -> List[tokenize.TokenInfo]:
     """Return the comment tokens of a source text, stopping at the first lexing error.
 
@@ -355,11 +210,10 @@ def _analyze_tree(tree: ast.AST, source: str) -> List[Finding]:
     offsets = [0]
     for line in lines:
         offsets.append(offsets[-1] + len(line))
-    raw = b"".join(lines)
 
     comments = _comments(source)
     allowed = {tok.start[0] for tok in comments if _MARKER.search(tok.string)}
-    docstrings, sensitive = _docstring_nodes(tree), _value_sensitive(tree)
+    docstrings = _docstring_nodes(tree)
     in_fstring: Set[int] = set()
     findings: List[Finding] = []
 
@@ -389,25 +243,15 @@ def _analyze_tree(tree: ast.AST, source: str) -> List[Finding]:
         is_bytes = isinstance(node.value, bytes)
         kind = "bytes" if is_bytes else "str"
         action, reason = classify_value(node.value.decode("latin-1") if is_bytes else node.value)
-        if action == "none":
-            continue
-        if action == "fix" and id(node) in sensitive:
-            action, reason = "report", "value is compared or matched, so changing it changes behaviour"
-        start = offsets[node.lineno - 1] + node.col_offset
-        end = offsets[node.end_lineno - 1] + node.end_col_offset
-        replacement = _rewrite_literal(raw[start:end].decode("utf-8")) if action == "fix" else None
-        if replacement is None:
-            findings.append(Finding(node.lineno, kind, False, reason or "conversion would change the value"))
-        else:
-            value = _with_forward_slashes(node.value)
-            findings.append(Finding(node.lineno, kind, True, "", (start, end), replacement, value))
+        if action != "none":
+            findings.append(Finding(node.lineno, kind, False, reason or CODE_REASON))
 
     for tok in comments:
         row, column = tok.start
         match = _first_path(tok.string)
         if match is None or row in allowed:
             continue
-        action, reason = classify_value(tok.string[match.start() :].rstrip())
+        action, reason = classify_value(_SEPARATORS.sub(lambda _: _BS, tok.string[match.start() :].rstrip()))
         if action != "fix":
             findings.append(Finding(row, "comment", False, reason or "comment mixes a path with other text"))
             continue
@@ -420,16 +264,15 @@ def _analyze_tree(tree: ast.AST, source: str) -> List[Finding]:
 
 
 def rewrite_source(source: str) -> Tuple[str, List[Finding], List[Finding]]:
-    """Apply every safe conversion and verify the result against the original tree.
+    """Convert the paths in comments and verify that the code is unchanged.
 
     Args:
         source: Python source without a byte order mark.
 
     Returns:
         Tuple[str, List[Finding], List[Finding]]: New source, findings fixed and
-        findings left for a person. The source is returned unchanged when the
-        rewritten tree differs from the original by more than the converted
-        literal values.
+        findings left for a person. The source is returned unchanged if the
+        rewrite would alter the syntax tree.
     """
     findings = analyze_source(source)
     fixed = [f for f in findings if f.fixable]
@@ -444,18 +287,8 @@ def rewrite_source(source: str) -> Tuple[str, List[Finding], List[Finding]]:
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        old_tree = ast.parse(source)
-        expected: Dict[Tuple[int, int], Union[str, bytes]] = {f.span: f.value for f in fixed if f.value is not None}
-        offsets = [0]
-        for line in io.StringIO(source, newline=""):
-            offsets.append(offsets[-1] + len(line.encode("utf-8")))
-        for node in ast.walk(old_tree):
-            if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
-                span = (offsets[node.lineno - 1] + node.col_offset, offsets[node.end_lineno - 1] + node.end_col_offset)
-                if span in expected:
-                    node.value = expected[span]
         try:
-            verified = ast.dump(ast.parse(updated)) == ast.dump(old_tree)
+            verified = ast.dump(ast.parse(updated)) == ast.dump(ast.parse(source))
         except (SyntaxError, ValueError, RecursionError):
             verified = False
 

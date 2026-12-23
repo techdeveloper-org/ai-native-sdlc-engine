@@ -49,17 +49,17 @@ def drive_path(*parts: str) -> str:
 
 
 def drive_code_literal(variable_name: str, *parts: str) -> str:
-    """Format an escaped Python assignment statement holding a Windows drive path.
+    """Format a comment line holding a Windows drive path, which the fixer may convert.
 
     Args:
         variable_name: Python identifier to assign.
         *parts: Path segments following the drive letter.
 
     Returns:
-        str: Assignment source line such as VAR = "C:\\\\part\\\\part"\\n.
+        str: Comment line such as VAR = "C:\\\\part\\\\part"\\n.
     """
     escaped_sep = SEP + SEP
-    return f'{variable_name} = "C:{escaped_sep}{escaped_sep.join(parts)}"\n'
+    return f"# {variable_name} C:{escaped_sep}{escaped_sep.join(parts)}\n"
 
 
 class TestStandaloneExecutionValidation:
@@ -387,7 +387,7 @@ class TestDocstringPreservation:
             f"def configure():\n"
             f'    r"""Configure function with {doc_part} note."""\n'
             f"    {code_stmt}"
-            f"    return CONFIG_FILE\n"
+            f"    return None\n"
         )
         target_file.write_text(source, encoding="utf-8")
 
@@ -407,7 +407,7 @@ class TestDocstringPreservation:
 
         assert f'r"""Module documentation with {doc_part} reference."""' in remediated
         assert f'r"""Configure function with {doc_part} note."""' in remediated
-        assert 'CONFIG_FILE = "C:/system/app.ini"' in remediated
+        assert "# CONFIG_FILE C:/system/app.ini" in remediated
         compile(remediated, str(target_file), "exec")
 
     def test_file_with_only_docstring_drive_paths_is_not_modified(self, tmp_path: Path) -> None:
@@ -451,7 +451,7 @@ class TestDocstringPreservation:
             f'"""\n\n'
             f"def execute():\n"
             f"    {code_stmt}"
-            f"    return LOG_PATH\n"
+            f"    return None\n"
         )
         target_file.write_text(source, encoding="utf-8")
 
@@ -470,5 +470,5 @@ class TestDocstringPreservation:
         remediated = target_file.read_text(encoding="utf-8")
         assert "Windows path example: " + doc_part in remediated
         assert "Escape demonstration: \\n and \\t without real escapes." in remediated
-        assert 'LOG_PATH = "C:/logs/output.log"' in remediated
+        assert "# LOG_PATH C:/logs/output.log" in remediated
         compile(remediated, str(target_file), "exec")

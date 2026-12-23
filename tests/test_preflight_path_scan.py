@@ -174,7 +174,7 @@ class TestPreflightRecoveryHardening:
         test_file = tmp_path / "sample.py"
         source_code = (
             'r"""Module doc explaining ' + drive_path("Doc", "Example") + ' path."""\n'
-            'CONFIG_PATH = r"' + drive_path("Config", "Settings") + '"\n'
+            "# CONFIG_PATH " + drive_path("Config", "Settings") + "\n"
         )
         test_file.write_text(source_code, encoding="utf-8")
 

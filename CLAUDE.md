@@ -1,7 +1,7 @@
 # AI-Native SDLC Engine - Project Context
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.3.0
+**Version:** 2.4.0
 **Type:** LangGraph Orchestration Pipeline with Call Graph Intelligence + Template Fast-Path
 **Last Updated:** 2026-12-23
 

@@ -1,6 +1,6 @@
 # Windows Path Validation Policy (Level 0 Pre-Flight Guard)
 
-**Version:** 2.2.0
+**Version:** 3.0.0
 **Priority:** HIGH
 **Status:** ACTIVE
 **Stage:** Level 0 (Pre-Flight Sanity Guard, T = 0)
@@ -42,13 +42,13 @@ A candidate is a drive letter, colon and backslash not preceded by a letter, dig
 
 ## 3. Auto-Fix Strategy & Transactional Rollback
 
-**Invariant:** a literal is converted completely, with the result proven to differ only in its separators, or it is left byte-identical and reported with file, line and reason.
+**Invariant:** the auto-fix never changes a code string. Only comments are rewritten, and the syntax tree must be identical afterwards.
 
 ### 3.1 Converted
-A literal whose whole value is one path (including non-ASCII folder names, `& , ' = ^ !`, `bytes` and implicit concatenation), and comments.
+Comments whose text from the drive letter onwards is one path.
 
 ### 3.2 Reported for a Manual Fix
-Path embedded in a longer string; several paths in one string (for example a `copy` command); a value (or the name it is assigned to in the same file) used in a comparison, `match` pattern, `+` expression, `re`/`subprocess`/`os.system` call or string-matching method; regex syntax (this includes folder names such as `\.ssh` or `$RECYCLE.BIN`, which are reported rather than risked); f-strings; regex-like values; control characters; unparseable files; non-UTF-8 files.
+Every path in a code string (`str`, `bytes` or f-string), comments that mix a path with other text, unparseable files and non-UTF-8 files. Each is reported with file, line and reason. A program may depend on the exact characters of a string in ways no static analysis can rule out (even `open(p).name` returns them), so these are for a person to change.
 
 ### 3.3 Safety Steps
 1. Fail-closed backup before any write, only for files that will change.

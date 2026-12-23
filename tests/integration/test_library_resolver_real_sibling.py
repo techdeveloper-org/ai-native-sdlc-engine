@@ -22,13 +22,13 @@ if str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))
 
 import sdlc_engine.shared.utils.import_manager as import_manager_module  # noqa: E402
+from sdlc_engine.routing.kg_router import KGRouter  # noqa: E402
+from sdlc_engine.shared.utils.import_manager import ImportManager  # noqa: E402
 from sdlc_engine.standards.resolver import (  # noqa: E402
     _reset_library_root_cache,
     build_default_resolver,
     locate_library_root,
 )
-from sdlc_engine.routing.kg_router import KGRouter  # noqa: E402
-from sdlc_engine.shared.utils.import_manager import ImportManager  # noqa: E402
 
 _REAL_LIBRARY_ROOT = _PROJECT_ROOT.parent / "claude-global-library"
 
@@ -177,9 +177,7 @@ class TestKGRouterRealLibrary:
         the domains they coordinate). KGRouter must degrade to unresolved,
         never crash or fabricate an agent.
         """
-        result = KGRouter(resolver=real_resolver).route_task(
-            "Build a Python FastAPI backend service with REST endpoints"
-        )
+        result = KGRouter(resolver=real_resolver).route_task("Build a Python FastAPI backend with REST endpoints")
 
         assert result["status"] == "unresolved"
         assert "infra-squad-lead" in result["notes"]

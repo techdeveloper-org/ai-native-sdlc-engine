@@ -1,4 +1,4 @@
-"""Behaviour of the whole-literal Windows path analyser and fixer (issue #358).
+"""Behaviour of the Windows path analyser and comment-only fixer (issues #358, #360).
 
 Paths are assembled at run time so this module does not violate the rule it tests.
 """
@@ -19,17 +19,41 @@ def win(*parts, sep=BS):
     return sep.join(parts)
 
 
+def comment(path):
+    """Build a source file whose only path is in a comment."""
+    return "x = 1  # see {}\n".format(path)
+
+
 def assign(literal_body, prefix="r"):
     """Build a one-line assignment of a string literal."""
     return 'A = {}"{}"\n'.format(prefix, literal_body)
 
 
-@pytest.mark.parametrize("folder", ["Jos\u00e9", "R&D", "a,b", "Bob's", "k=v", "a^b", "!tmp", "My Documents"])
-def test_converts_the_whole_path_or_nothing(folder):
+@pytest.mark.parametrize("folder", ["Jos\u00e9", "R&D", "a,b", "Bob's", "My Documents"])
+def test_converts_a_comment_path_completely(folder):
     """No separator is left behind after an unusual folder name."""
-    updated, fixed, left = rewrite_source(assign(win("C:", folder, "x")))
-    assert updated == assign("C:/{}/x".format(folder))
+    updated, fixed, left = rewrite_source(comment(win("C:", folder, "x")))
+    assert updated == comment("C:/{}/x".format(folder))
     assert len(fixed) == 1 and not left
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'A = r"{}"\n'.format(win("C:", "a")),
+        'open(r"{}")\n'.format(win("C:", "a")),
+        'f = open(r"{}")\nf.name.split(x)\n'.format(win("C:", "a")),
+        'import os\nos.makedirs(r"{}")\n'.format(win("C:", "a")),
+        'A = rb"{}"\n'.format(win("C:", "a")),
+        'A = "C:" "{}Users"\n'.format(BS * 2),
+        "open('C:{0}{0}Bob{0}'s{0}{0}dir')\n".format(BS),
+    ],
+)
+def test_code_strings_are_reported_and_never_rewritten(source):
+    """A path in code keeps every byte, however it is used."""
+    updated, fixed, left = rewrite_source(source)
+    assert updated == source
+    assert not fixed and len(left) == 1
 
 
 @pytest.mark.parametrize(
@@ -44,13 +68,6 @@ def test_converts_the_whole_path_or_nothing(folder):
 def test_regexes_prompts_and_escapes_are_not_paths(source):
     """Lookalikes are neither flagged nor rewritten."""
     assert analyze_source(source) == []
-
-
-def test_bytes_and_implicit_concatenation_are_fixed():
-    """Bytes literals and split literals are converted."""
-    assert rewrite_source(assign(win("C:", "data"), prefix="rb"))[0] == assign("C:/data", prefix="rb")
-    split = 'A = "C:" "{}Users"\n'.format(BS * 2)
-    assert rewrite_source(split)[0] == 'A = "C:" "/Users"\n'
 
 
 @pytest.mark.parametrize(
@@ -92,7 +109,7 @@ def test_fixer_preserves_bom_and_crlf_and_is_idempotent(tmp_path, monkeypatch):
     """Only the separators change on disk, and a second run changes nothing."""
     monkeypatch.setattr("sys.platform", "win32")
     target = tmp_path / "m.py"
-    body = 'A = r"{}"\r\nB = 2\r\n'
+    body = "A = 1  # {}\r\nB = 2\r\n"
     target.write_bytes(b"\xef\xbb\xbf" + body.format(win("C:", "x")).encode())
     state = {"project_root": str(tmp_path), "encoding_check": True, "windows_path_check": False}
     fix_preflight_guard_issues(state)
@@ -167,12 +184,6 @@ def test_manual_only_failure_is_not_retried(tmp_path, monkeypatch):
     assert route_after_preflight_guard(state) == "level1_session"
 
 
-def test_escaped_quote_in_a_folder_name_converts_instead_of_crashing():
-    """The quote escape survives and only the separators change."""
-    source = "p = 'C:{0}{0}Bob{0}'s{0}{0}dir'\n".format(BS)
-    assert rewrite_source(source)[0] == "p = 'C:/Bob{}'s/dir'\n".format(BS)
-
-
 @pytest.mark.parametrize(
     "value",
     ["C:\temp\new", "C:\backup\r2", "D:\reports\nightly", "C:\temp\file.txt", "C:\new folder", "c:\temp"],
@@ -203,3 +214,9 @@ def test_labels_followed_by_newlines_are_ignored(value):
 def test_second_round_behaviour_changes_are_prevented(source):
     """Values whose characters matter at run time keep every byte."""
     assert rewrite_source(source)[0] == source
+
+
+def test_doubled_separators_in_a_comment_are_converted():
+    """An escaped-style path written in a comment still converts."""
+    source = comment(win("C:", "data", "records.csv", sep=BS * 2))
+    assert rewrite_source(source)[0] == comment("C:/data/records.csv")

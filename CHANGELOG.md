@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.4.0] - 2026-12-23
+
+### Changed
+- Windows path auto-fix rewrites comments only (#360, policy v3.0.0). Every path in a code string is reported with file, line and reason, and is never changed.
+
+---
+
 ## [2.3.0] - 2026-12-23
 
 ### Fixed
