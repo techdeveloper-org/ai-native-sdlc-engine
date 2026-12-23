@@ -64,7 +64,8 @@ Every path in a code string (`str`, `bytes` or f-string), comments that mix a pa
 - **Retry Budget:** `MAX_PREFLIGHT_ATTEMPTS = 3` (enforced in graph routing / `ask_preflight_guard_fix`).
 - **Interactive Resolution:** interactive terminals offer `[auto-fix/skip]`.
 - **Non-Interactive Default:** `auto-fix` when `sys.stdin.isatty() == False`.
-- **Failure Escalation:** after 3 attempts, including when a fix attempt leaves errors, `preflight_fatal_failure = True` is set and the run continues to Level 1 with warnings.
+- **No progress:** a fix pass that changes no file (nothing fixable, backup or write refused) is not repeated. The run continues to Level 1 with the errors reported, and `preflight_fatal_failure` is not set.
+- **Failure Escalation:** only when 3 passes that each changed something still leave the check failing is `preflight_fatal_failure = True` set; the run continues to Level 1.
 - **Manual-Only Findings:** when the path check is the only failure and nothing is auto-fixable, the run goes straight to Level 1 with the findings logged; no retries.
 - **State Cleanup:** on a passing check, `preflight_guard_merge_node` clears `preflight_guard_errors`.
 
