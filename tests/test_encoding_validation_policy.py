@@ -78,13 +78,13 @@ class TestEncodingPolicyDocumentConformance:
     """Validate specification structure, invariants, and schema contracts in the policy markdown."""
 
     def test_policy_document_metadata_and_version_conformance(self) -> None:
-        """Verify that the policy markdown document exists and conforms to Version 2.1.0 standards."""
+        """Verify that the policy markdown document exists and conforms to Version 3.0.0 standards."""
         repo_root = Path(__file__).resolve().parent.parent
         policy_path = repo_root / "policies" / "encoding-validation-policy.md"
         assert policy_path.exists(), f"Policy file not found at {policy_path}"
 
         content = policy_path.read_text(encoding="utf-8")
-        assert "**Version:** 2.1.0" in content
+        assert "**Version:** 3.0.0" in content
         assert "**Priority:** HIGH" in content
         assert "**Status:** ACTIVE" in content
         assert "Level 0 (Pre-Flight Sanity Guard" in content
@@ -99,7 +99,7 @@ class TestEncodingPolicyDocumentConformance:
 
         assert "1. **Strict UTF-8 Validation:**" in content
         assert "2. **BOM-Free Guarantee:**" in content
-        assert "3. **Token-Aware Code Cleanliness & String/Docstring Immunity:**" in content
+        assert "3. **Compiler-Decided Code Cleanliness:**" in content
         assert "4. **Null Byte Rejection & Line-Ending Hygiene:**" in content
 
     def test_policy_document_rejects_legacy_ascii_only_mandate(self) -> None:
@@ -120,15 +120,15 @@ class TestEncodingPolicyDocumentConformance:
                 ), f"Unexpected unqualified ASCII-only requirement: {line}"
 
     def test_policy_document_dual_pass_architecture_documented(self) -> None:
-        """Verify that both binary inspection and lexical token inspection passes are documented."""
+        """Verify that both binary inspection and compile check passes are documented."""
         repo_root = Path(__file__).resolve().parent.parent
         policy_path = repo_root / "policies" / "encoding-validation-policy.md"
         content = policy_path.read_text(encoding="utf-8")
 
         assert "Pass 1: Binary Stream Inspection" in content
-        assert "Pass 2: Lexical Token Inspection via `tokenize`" in content
-        assert "String & Docstring Immunity" in content
-        assert "Code Syntax Token Scan" in content
+        assert "Pass 2: Compile Check" in content
+        assert "compiled in memory" in content
+        assert "Only the first such character per file is reported" in content
 
     def test_policy_document_flow_state_schema_documented(self) -> None:
         """Verify that FlowState contract fields are comprehensively documented in Section 5."""

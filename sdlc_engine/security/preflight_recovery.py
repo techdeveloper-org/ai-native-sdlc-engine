@@ -9,27 +9,19 @@ Contains:
 - fix_preflight_guard_issues: Auto-fix Level 0 (Pre-Flight Sanity Guard) issues with backup & validation
 """
 
-import ast
 import codecs
-import io
 import logging
 import os
 import sys
 import threading
-import tokenize
 import uuid
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import List, Optional
 
 from sdlc_engine.console_bootstrap import ensure_utf8_console
 from sdlc_engine.routing.flow_state import FlowState
-from sdlc_engine.security.encoding_scan import (
-    _PROTECTED_TOKEN_NAMES,
-    DISRUPTIVE_CONFUSABLES,
-    UTF8_BOM,
-    scan_file,
-    scan_project_encodings,
-)
+from sdlc_engine.security.encoding_scan import UTF8_BOM, safe_rewrite, scan_file, scan_project_encodings, strip_boms
+from sdlc_engine.security.path_scan import is_advisory_file
 from sdlc_engine.security.scan_utils import is_within
 from sdlc_engine.session.backup_manager import BackupManager
 from sdlc_engine.shared.logging.error_logger import ErrorLogger
@@ -86,218 +78,6 @@ def _atomic_write_bytes(file_path: Path, data: bytes) -> None:
             except OSError:
                 pass
         raise
-
-
-def _get_protected_spans(source: str) -> List[Tuple[int, int, int, int]]:
-    """Extract line and column coordinate spans of protected strings, comments, and docstrings.
-
-    Inspects Python lexical tokens to identify tokens that represent protected
-    payloads immune to code syntax normalization, including strings, comments,
-    and docstrings. Falls back to AST parsing if lexical tokenization fails.
-
-    Args:
-        source: Decoded Python source code string.
-
-    Returns:
-        List[Tuple[int, int, int, int]]: List of (start_line, start_col,
-            end_line, end_col) bounding coordinates for protected token spans.
-    """
-    spans: List[Tuple[int, int, int, int]] = []
-    stream = io.BytesIO(source.encode("utf-8"))
-    try:
-        for tok in tokenize.tokenize(stream.readline):
-            tok_name = tokenize.tok_name.get(tok.type, "")
-            if tok_name in _PROTECTED_TOKEN_NAMES:
-                spans.append((tok.start[0], tok.start[1], tok.end[0], tok.end[1]))
-        if spans:
-            return spans
-    except Exception:
-        pass
-
-    try:
-        tree = ast.parse(source)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                sl = getattr(node, "lineno", None)
-                sc = getattr(node, "col_offset", None)
-                el = getattr(node, "end_lineno", None)
-                ec = getattr(node, "end_col_offset", None)
-                if sl is not None and sc is not None and el is not None and ec is not None:
-                    spans.append((sl, sc, el, ec))
-    except Exception:
-        pass
-
-    return spans
-
-
-def _is_in_protected_span(
-    line_idx: int,
-    col_idx: int,
-    spans: List[Tuple[int, int, int, int]],
-) -> bool:
-    """Check whether a specific line and column coordinate falls within any protected span.
-
-    Args:
-        line_idx: 1-indexed source line coordinate.
-        col_idx: 0-indexed column character offset.
-        spans: Bounding coordinate tuples (start_line, start_col, end_line, end_col).
-
-    Returns:
-        bool: True if coordinate is inside any protected span, False otherwise.
-    """
-    for sl, sc, el, ec in spans:
-        if sl == el == line_idx:
-            if sc <= col_idx < ec:
-                return True
-        elif sl <= line_idx <= el:
-            if line_idx == sl and col_idx >= sc:
-                return True
-            elif line_idx == el and col_idx < ec:
-                return True
-            elif sl < line_idx < el:
-                return True
-    return False
-
-
-def _normalize_disruptive_syntax(source: str) -> str:
-    """Normalize disruptive confusable characters located in executable syntax tokens.
-
-    Preserves 100% byte-for-byte immunity for characters within string literals,
-    docstrings, and comments while replacing disruptive typographical characters
-    such as smart quotes, non-breaking spaces, and zero-width spaces in syntax
-    positions with canonical ASCII equivalents.
-
-    Args:
-        source: Decoded Python source code string.
-
-    Returns:
-        str: Cleaned Python source string with normalized syntax tokens.
-    """
-    spans = _get_protected_spans(source)
-    lines = source.splitlines(keepends=True)
-    out_lines: List[str] = []
-
-    if spans:
-        for line_idx, line in enumerate(lines, start=1):
-            new_chars: List[str] = []
-            for col_idx, char in enumerate(line):
-                if _is_in_protected_span(line_idx, col_idx, spans):
-                    new_chars.append(char)
-                else:
-                    if char in DISRUPTIVE_CONFUSABLES:
-                        new_chars.append(DISRUPTIVE_CONFUSABLES[char])
-                    else:
-                        new_chars.append(char)
-            out_lines.append("".join(new_chars))
-        return "".join(out_lines)
-
-    in_triple_double = False
-    in_triple_single = False
-    in_single_double = False
-    in_single_single = False
-
-    for line_idx, line in enumerate(lines, start=1):
-        idx = 0
-        line_len = len(line)
-        new_chars = []
-        while idx < line_len:
-            char = line[idx]
-
-            if in_triple_double:
-                new_chars.append(char)
-                if line[idx : idx + 3] == '"""':
-                    k = idx - 1
-                    num_bs = 0
-                    while k >= 0 and line[k] == "\\":
-                        num_bs += 1
-                        k -= 1
-                    if num_bs % 2 == 0:
-                        in_triple_double = False
-                        new_chars.extend(line[idx + 1 : idx + 3])
-                        idx += 3
-                        continue
-                idx += 1
-                continue
-
-            if in_triple_single:
-                new_chars.append(char)
-                if line[idx : idx + 3] == "'''":
-                    k = idx - 1
-                    num_bs = 0
-                    while k >= 0 and line[k] == "\\":
-                        num_bs += 1
-                        k -= 1
-                    if num_bs % 2 == 0:
-                        in_triple_single = False
-                        new_chars.extend(line[idx + 1 : idx + 3])
-                        idx += 3
-                        continue
-                idx += 1
-                continue
-
-            if in_single_double:
-                new_chars.append(char)
-                if char == '"':
-                    k = idx - 1
-                    num_bs = 0
-                    while k >= 0 and line[k] == "\\":
-                        num_bs += 1
-                        k -= 1
-                    if num_bs % 2 == 0:
-                        in_single_double = False
-                idx += 1
-                continue
-
-            if in_single_single:
-                new_chars.append(char)
-                if char == "'":
-                    k = idx - 1
-                    num_bs = 0
-                    while k >= 0 and line[k] == "\\":
-                        num_bs += 1
-                        k -= 1
-                    if num_bs % 2 == 0:
-                        in_single_single = False
-                idx += 1
-                continue
-
-            if char == "#":
-                new_chars.append(line[idx:])
-                break
-
-            if line[idx : idx + 3] == '"""':
-                in_triple_double = True
-                new_chars.extend(line[idx : idx + 3])
-                idx += 3
-                continue
-
-            if line[idx : idx + 3] == "'''":
-                in_triple_single = True
-                new_chars.extend(line[idx : idx + 3])
-                idx += 3
-                continue
-
-            if char == '"':
-                in_single_double = True
-                new_chars.append(char)
-                idx += 1
-                continue
-
-            if char == "'":
-                in_single_single = True
-                new_chars.append(char)
-                idx += 1
-                continue
-
-            if char in DISRUPTIVE_CONFUSABLES:
-                new_chars.append(DISRUPTIVE_CONFUSABLES[char])
-            else:
-                new_chars.append(char)
-            idx += 1
-
-        out_lines.append("".join(new_chars))
-
-    return "".join(out_lines)
 
 
 def _is_link(path: str) -> bool:
@@ -528,19 +308,18 @@ def ask_preflight_guard_fix(state: FlowState) -> dict:
         bom_files = state.get("encoding_bom_files") or []
         disruptive_files = state.get("encoding_disruptive_files") or []
         non_utf8_files = state.get("encoding_non_utf8_files") or []
+        how = "MANUAL REVIEW REQUIRED" if state.get("encoding_manual_only") else "auto-fixable"
 
         encoding_lines = [f"  [FAIL] Strict UTF-8 & Token Cleanliness: {encoding_msg}"]
         if bom_files:
             sample = ", ".join(bom_files[:3])
             suffix = f" ... and {len(bom_files) - 3} more" if len(bom_files) > 3 else ""
-            encoding_lines.append(
-                f"         * UTF-8 BOM headers ({len(bom_files)} files, auto-fixable): {sample}{suffix}"
-            )
+            encoding_lines.append(f"         * UTF-8 BOM headers ({len(bom_files)} files, {how}): {sample}{suffix}")
         if disruptive_files:
             sample = ", ".join(disruptive_files[:3])
             suffix = f" ... and {len(disruptive_files) - 3} more" if len(disruptive_files) > 3 else ""
             encoding_lines.append(
-                f"         * Disruptive syntax tokens ({len(disruptive_files)} files, auto-fixable): {sample}{suffix}"
+                f"         * Disruptive syntax tokens ({len(disruptive_files)} files, {how}): {sample}{suffix}"
             )
         if non_utf8_files:
             sample = ", ".join(non_utf8_files[:3])
@@ -657,6 +436,7 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
     remaining_disruptive = list(state.get("encoding_disruptive_files") or [])
     remaining_non_utf8 = list(state.get("encoding_non_utf8_files") or [])
     encoding_check_error = state.get("encoding_check_error")
+    encoding_manual_only = state.get("encoding_manual_only", False)
 
     if not state.get("unicode_check") and sys.platform == "win32":
         console = ensure_utf8_console()
@@ -688,67 +468,78 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
             fixed_bom_files = []
             fixed_disruptive_files = []
 
-            for bom_file_str in bom_targets:
-                py_file = _resolve_in_root(bom_file_str, project_root, fix_errors)
+            for target in dict.fromkeys(bom_targets + disruptive_targets):
+                py_file = _resolve_in_root(target, project_root, fix_errors)
                 if py_file is None:
                     continue
 
                 rel_path = _safe_rel_path(py_file, project_root)
+                if is_advisory_file(rel_path):
+                    continue
                 original_bytes = None
                 try:
                     original_bytes = py_file.read_bytes()
-                    if not original_bytes.startswith(UTF8_BOM):
-                        fixed_bom_files.append(rel_path)
+                    rewritten = safe_rewrite(original_bytes)
+                    if rewritten is None:
                         continue
 
-                    if backup:
-                        backup_ok = backup.backup_file(
-                            str(py_file),
-                            "Level 0 (Pre-Flight Sanity Guard)",
-                            "Before encoding BOM fix",
-                        )
-                        if not backup_ok:
-                            _logger.error(
-                                "Backup failed for %s, skipping BOM fix (fail-closed)",
-                                py_file,
-                            )
-                            fix_errors.append(f"Backup failed for {py_file.name}, auto-fix aborted")
-                            continue
+                    if backup and not backup.backup_file(
+                        str(py_file),
+                        "Level 0 (Pre-Flight Sanity Guard)",
+                        "Before encoding fix",
+                    ):
+                        _logger.error("Backup failed for %s, skipping encoding fix (fail-closed)", py_file)
+                        fix_errors.append(f"Backup failed for {py_file.name}, auto-fix aborted")
+                        continue
 
-                    stripped_bytes = original_bytes[len(UTF8_BOM) :]
-                    _atomic_write_bytes(py_file, stripped_bytes)
+                    _atomic_write_bytes(py_file, rewritten)
 
                     post_scan = scan_file(py_file, project_root=project_root)
-                    if not post_scan.bom_files:
-                        fixed_bom_files.append(rel_path)
-                        logger and logger.log_validation_result(
-                            "Level 0 (Pre-Flight Sanity Guard)",
-                            f"BOM fix: {py_file.name}",
-                            True,
-                        )
-                        if backup:
-                            diff_path = backup.generate_diff(
-                                str(py_file),
-                                "Level 0 (Pre-Flight Sanity Guard)",
-                                "bom_fix",
-                            )
-                            logger and logger.log_decision(
-                                "Level 0 (Pre-Flight Sanity Guard)",
-                                "BOM header stripped and validated",
-                                f"Lossless BOM removal applied to {py_file.name}",
-                                chosen_option=f"Diff saved: {diff_path}",
-                            )
-                    else:
+                    had_bom = original_bytes.startswith(UTF8_BOM)
+                    respaced = rewritten != strip_boms(original_bytes)
+                    failure = None
+                    if (had_bom and post_scan.bom_files) or py_file.read_bytes() != rewritten:
+                        failure = "BOM fix" if had_bom else "Encoding fix"
+                    elif respaced:
+                        try:
+                            compile(rewritten.decode("utf-8"), str(py_file), "exec")
+                        except SyntaxError:
+                            _logger.error("Rewritten file does not compile: %s", py_file, exc_info=True)
+                            failure = "Syntax"
+                    if failure:
                         if backup:
                             backup.restore_file(str(py_file), "Level 0 (Pre-Flight Sanity Guard)")
                         else:
                             _atomic_write_bytes(py_file, original_bytes)
-                        fix_errors.append(f"BOM fix validation failed for {py_file.name}, file restored")
+                        fix_errors.append(f"{failure} validation failed for {py_file.name}, file restored")
                         logger and logger.log_error(
                             "Level 0 (Pre-Flight Sanity Guard)",
-                            f"BOM validation failed for {py_file.name}",
+                            f"{failure} validation failed for {py_file.name}",
                             severity="ERROR",
                             recovery_action="File restored from backup",
+                        )
+                        continue
+
+                    if had_bom:
+                        fixed_bom_files.append(rel_path)
+                    if respaced:
+                        fixed_disruptive_files.append(rel_path)
+                    logger and logger.log_validation_result(
+                        "Level 0 (Pre-Flight Sanity Guard)",
+                        f"Encoding fix: {py_file.name}",
+                        True,
+                    )
+                    if backup:
+                        diff_path = backup.generate_diff(
+                            str(py_file),
+                            "Level 0 (Pre-Flight Sanity Guard)",
+                            "encoding_fix",
+                        )
+                        logger and logger.log_decision(
+                            "Level 0 (Pre-Flight Sanity Guard)",
+                            "Safe encoding rewrite applied and validated",
+                            f"Encoding rewrite applied to {py_file.name}",
+                            chosen_option=f"Diff saved: {diff_path}",
                         )
                 except Exception as exc:
                     if backup:
@@ -757,8 +548,8 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                         try:
                             _atomic_write_bytes(py_file, original_bytes)
                         except Exception:
-                            pass
-                    fix_errors.append(f"Could not fix BOM for {py_file.name}: {exc}")
+                            _logger.error("Could not restore %s", py_file, exc_info=True)
+                    fix_errors.append(f"Could not fix encoding for {py_file.name}: {exc}")
                     logger and logger.log_error(
                         "Level 0 (Pre-Flight Sanity Guard)",
                         str(exc),
@@ -770,100 +561,9 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                 fixed_issues.append(
                     f"[FIXED] Stripped UTF-8 BOM in {len(fixed_bom_files)} file(s): {', '.join(fixed_bom_files[:3])}"
                 )
-
-            for dis_file_str in disruptive_targets:
-                py_file = _resolve_in_root(dis_file_str, project_root, fix_errors)
-                if py_file is None:
-                    continue
-
-                rel_path = _safe_rel_path(py_file, project_root)
-                original_bytes = None
-                try:
-                    original_bytes = py_file.read_bytes()
-                    try:
-                        content = original_bytes.decode("utf-8")
-                    except UnicodeDecodeError:
-                        continue
-
-                    normalized = _normalize_disruptive_syntax(content)
-                    if normalized == content:
-                        fixed_disruptive_files.append(rel_path)
-                        continue
-
-                    if backup:
-                        backup_ok = backup.backup_file(
-                            str(py_file),
-                            "Level 0 (Pre-Flight Sanity Guard)",
-                            "Before disruptive syntax fix",
-                        )
-                        if not backup_ok:
-                            _logger.error(
-                                "Backup failed for %s, skipping disruptive fix (fail-closed)",
-                                py_file,
-                            )
-                            fix_errors.append(f"Backup failed for {py_file.name}, auto-fix aborted")
-                            continue
-
-                    _atomic_write_text(py_file, normalized, encoding="utf-8")
-
-                    is_valid = False
-                    try:
-                        compile(normalized, str(py_file), "exec")
-                        is_valid = True
-                    except SyntaxError as se:
-                        _logger.error("Syntax compilation error detected in %s: %s", py_file, se)
-
-                    post_scan = scan_file(py_file, project_root=project_root)
-                    if is_valid and not post_scan.disruptive_files:
-                        fixed_disruptive_files.append(rel_path)
-                        logger and logger.log_validation_result(
-                            "Level 0 (Pre-Flight Sanity Guard)",
-                            f"Syntax fix: {py_file.name}",
-                            True,
-                        )
-                        if backup:
-                            diff_path = backup.generate_diff(
-                                str(py_file),
-                                "Level 0 (Pre-Flight Sanity Guard)",
-                                "syntax_fix",
-                            )
-                            logger and logger.log_decision(
-                                "Level 0 (Pre-Flight Sanity Guard)",
-                                "Disruptive syntax normalized and validated",
-                                f"Syntax normalization applied to {py_file.name}",
-                                chosen_option=f"Diff saved: {diff_path}",
-                            )
-                    else:
-                        if backup:
-                            backup.restore_file(str(py_file), "Level 0 (Pre-Flight Sanity Guard)")
-                        else:
-                            _atomic_write_bytes(py_file, original_bytes)
-                        fix_errors.append(f"Syntax validation failed for {py_file.name}, file restored")
-                        logger and logger.log_error(
-                            "Level 0 (Pre-Flight Sanity Guard)",
-                            f"Syntax validation failed for {py_file.name}",
-                            severity="ERROR",
-                            recovery_action="File restored from backup",
-                        )
-                except Exception as exc:
-                    if backup:
-                        backup.restore_file(str(py_file), "Level 0 (Pre-Flight Sanity Guard)")
-                    elif original_bytes is not None:
-                        try:
-                            _atomic_write_bytes(py_file, original_bytes)
-                        except Exception:
-                            pass
-                    fix_errors.append(f"Could not fix syntax for {py_file.name}: {exc}")
-                    logger and logger.log_error(
-                        "Level 0 (Pre-Flight Sanity Guard)",
-                        str(exc),
-                        severity="ERROR",
-                        recovery_action=f"File restored: {py_file.name}",
-                    )
-
             if fixed_disruptive_files:
                 fixed_issues.append(
-                    f"[FIXED] Normalized disruptive syntax in {len(fixed_disruptive_files)} file(s): {', '.join(fixed_disruptive_files[:3])}"
+                    f"[FIXED] Replaced non-breaking spaces in {len(fixed_disruptive_files)} file(s): {', '.join(fixed_disruptive_files[:3])}"
                 )
 
             for non_utf8_str in non_utf8_targets:
@@ -890,41 +590,16 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                     recovery_action="Requires manual developer review and remediation",
                 )
 
-            remaining_bom = [
-                f
-                for f in bom_targets
-                if _safe_rel_path(Path(f) if Path(f).is_absolute() else (project_root / f), project_root)
-                not in fixed_bom_files
-            ]
-            remaining_disruptive = [
-                f
-                for f in disruptive_targets
-                if _safe_rel_path(Path(f) if Path(f).is_absolute() else (project_root / f), project_root)
-                not in fixed_disruptive_files
-            ]
-            remaining_non_utf8 = list(non_utf8_targets)
-
-            encoding_check = len(remaining_bom) == 0 and len(remaining_disruptive) == 0 and len(remaining_non_utf8) == 0
-
-            error_parts = []
-            if remaining_bom:
-                sample = ", ".join(remaining_bom[:3])
-                suffix = f" ... and {len(remaining_bom) - 3} more" if len(remaining_bom) > 3 else ""
-                error_parts.append(f"UTF-8 BOM detected in {len(remaining_bom)} file(s): {sample}{suffix}")
-            if remaining_non_utf8:
-                sample = ", ".join(remaining_non_utf8[:3])
-                suffix = f" ... and {len(remaining_non_utf8) - 3} more" if len(remaining_non_utf8) > 3 else ""
-                error_parts.append(
-                    f"Corrupt/non-UTF-8/null bytes in {len(remaining_non_utf8)} file(s): {sample}{suffix}"
-                )
-            if remaining_disruptive:
-                sample = ", ".join(remaining_disruptive[:3])
-                suffix = f" ... and {len(remaining_disruptive) - 3} more" if len(remaining_disruptive) > 3 else ""
-                error_parts.append(
-                    f"Disruptive syntax characters in {len(remaining_disruptive)} file(s): {sample}{suffix}"
-                )
-
-            encoding_check_error = "; ".join(error_parts) if error_parts else None
+            result = scan_project_encodings(project_root)
+            encoding_check = result.encoding_check
+            encoding_check_error = result.encoding_check_error
+            encoding_manual_only = result.manual_only
+            remaining_bom = result.bom_files
+            remaining_non_utf8 = result.non_utf8_files
+            remaining_disruptive = result.disruptive_files
+            for left in remaining_disruptive:
+                if left not in remaining_non_utf8:
+                    fix_errors.append(f"Disruptive character requires MANUAL review: {left}")
 
         except Exception as e:
             fix_errors.append(f"Could not check encoding: {e}")
@@ -937,7 +612,7 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
 
     if not state.get("windows_path_check") and sys.platform == "win32":
         try:
-            from sdlc_engine.security.path_scan import is_advisory_file, rewrite_source
+            from sdlc_engine.security.path_scan import rewrite_source
             from sdlc_engine.security.preflight_nodes import _iter_project_py_files
             from sdlc_engine.security.scan_utils import PATH_SCAN_CAP
 
@@ -1050,6 +725,7 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                 "encoding_non_utf8_files": remaining_non_utf8,
                 "encoding_nonascii_files": remaining_non_utf8 + remaining_disruptive,
                 "encoding_check_error": encoding_check_error,
+                "encoding_manual_only": encoding_manual_only,
             }
         )
     return response

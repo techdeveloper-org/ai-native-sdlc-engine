@@ -307,7 +307,7 @@ def is_advisory_file(rel_path: str) -> bool:
     Returns:
         bool: True when findings in the file warn but are never rewritten.
     """
-    path = PurePosixPath(rel_path)
+    path = PurePosixPath(rel_path.lower())
     return (
         any(part in ("tests", "test") for part in path.parts[:-1])
         or path.name == "conftest.py"

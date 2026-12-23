@@ -185,6 +185,7 @@ def node_encoding_validation(state: FlowState) -> dict:
 
         updates["encoding_check"] = scan_result.encoding_check
         updates["encoding_check_error"] = scan_result.encoding_check_error
+        updates["encoding_manual_only"] = scan_result.manual_only
         updates["encoding_bom_files"] = scan_result.bom_files
         updates["encoding_non_utf8_files"] = scan_result.non_utf8_files
         updates["encoding_disruptive_files"] = scan_result.disruptive_files

@@ -106,6 +106,7 @@ class FlowState(TypedDict, total=False):
 
     # Windows path scan results
     windows_path_manual_only: bool  # no Windows path finding can be auto-fixed, so retrying is pointless
+    encoding_manual_only: bool  # no encoding finding can be auto-fixed
     windows_path_violating_files: List[str]  # files containing hardcoded Windows backslash paths
 
     # ===========================================================================
