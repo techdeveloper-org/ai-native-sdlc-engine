@@ -23,12 +23,27 @@ from sdlc_engine.routing.flow_state import FlowState
 from sdlc_engine.security.encoding_scan import UTF8_BOM, safe_rewrite, scan_file, scan_project_encodings, strip_boms
 from sdlc_engine.security.path_scan import is_advisory_file
 from sdlc_engine.security.scan_utils import is_within
-from sdlc_engine.session.backup_manager import BackupManager
+from sdlc_engine.session.backup_manager import BackupManager, is_safe_session_id
 from sdlc_engine.shared.logging.error_logger import ErrorLogger
 
 from .preflight_merge import MAX_PREFLIGHT_ATTEMPTS
 
 _logger = logging.getLogger(__name__)
+
+
+class _UnavailableBackup:
+    """Stand-in that refuses every backup, so no file is rewritten."""
+
+    def backup_file(self, *_args) -> bool:
+        """Report that no backup was taken.
+
+        Args:
+            *_args: Ignored backup details.
+
+        Returns:
+            bool: Always False.
+        """
+        return False
 
 
 def _atomic_write_text(file_path: Path, content: str, encoding: str = "utf-8") -> None:
@@ -423,10 +438,16 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
     """
 
     session_id = state.get("session_id")
+    if not is_safe_session_id(session_id):
+        session_id = f"preflight-{uuid.uuid4().hex[:12]}"
     backup_base_dir = state.get("backup_base_dir")
     log_base_dir = state.get("log_base_dir") or backup_base_dir
-    logger = ErrorLogger(session_id, log_base_dir=log_base_dir) if session_id else None
-    backup = BackupManager(session_id, backup_base_dir=backup_base_dir) if session_id else None
+    try:
+        logger = ErrorLogger(session_id, log_base_dir=log_base_dir)
+        backup = BackupManager(session_id, backup_base_dir=backup_base_dir)
+    except OSError:
+        _logger.error("Backup directory is unavailable; no file will be changed", exc_info=True)
+        logger, backup = None, _UnavailableBackup()
 
     fixed_issues = []
     fix_errors = []
@@ -477,17 +498,19 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                 if is_advisory_file(rel_path):
                     continue
                 original_bytes = None
+                backed_up = False
                 try:
                     original_bytes = py_file.read_bytes()
                     rewritten = safe_rewrite(original_bytes)
                     if rewritten is None:
                         continue
 
-                    if backup and not backup.backup_file(
+                    backed_up = backup.backup_file(
                         str(py_file),
                         "Level 0 (Pre-Flight Sanity Guard)",
                         "Before encoding fix",
-                    ):
+                    )
+                    if not backed_up:
                         _logger.error("Backup failed for %s, skipping encoding fix (fail-closed)", py_file)
                         fix_errors.append(f"Backup failed for {py_file.name}, auto-fix aborted")
                         continue
@@ -542,9 +565,9 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                             chosen_option=f"Diff saved: {diff_path}",
                         )
                 except Exception as exc:
-                    if backup:
+                    if backed_up:
                         backup.restore_file(str(py_file), "Level 0 (Pre-Flight Sanity Guard)")
-                    elif original_bytes is not None:
+                    elif original_bytes is not None and py_file.read_bytes() != original_bytes:
                         try:
                             _atomic_write_bytes(py_file, original_bytes)
                         except Exception:
@@ -600,6 +623,11 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
             for left in remaining_disruptive:
                 if left not in remaining_non_utf8:
                     fix_errors.append(f"Disruptive character requires MANUAL review: {left}")
+            for left in remaining_bom:
+                if left not in remaining_non_utf8 + remaining_disruptive:
+                    fix_errors.append(f"BOM requires MANUAL review: {left}")
+            if result.encoding_check is False and not (remaining_bom or remaining_disruptive or remaining_non_utf8):
+                fix_errors.append(result.encoding_check_error)
 
         except Exception as e:
             fix_errors.append(f"Could not check encoding: {e}")
@@ -631,6 +659,7 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                 if is_advisory_file(rel):
                     continue
                 original = None
+                backed_up = False
                 try:
                     original = py_file.read_bytes()
                     bom = codecs.BOM_UTF8 if original.startswith(codecs.BOM_UTF8) else b""
@@ -645,9 +674,8 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                     if not fixed:
                         continue
 
-                    if backup and not backup.backup_file(
-                        str(py_file), "Level 0 (Pre-Flight Sanity Guard)", "Before path fix"
-                    ):
+                    backed_up = backup.backup_file(str(py_file), "Level 0 (Pre-Flight Sanity Guard)", "Before path fix")
+                    if not backed_up:
                         _logger.error("Backup failed for %s, skipping modification (fail-closed)", py_file)
                         fix_errors.append(f"Backup failed for {py_file.name}, auto-fix aborted")
                         continue
@@ -679,7 +707,7 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                             chosen_option=f"Diff saved: {diff_path}",
                         )
                 except Exception as e:
-                    if original is not None:
+                    if original is not None and py_file.read_bytes() != original:
                         try:
                             _atomic_write_bytes(py_file, original)
                         except OSError as restore_error:
@@ -700,7 +728,10 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
             if manual:
                 fix_errors.append(f"Paths needing a manual fix: {'; '.join(manual[:5])}")
             elif not fixed_files and not fix_errors:
-                fixed_issues.append("[FIXED] All paths already use forward slashes")
+                if len(list(_iter_project_py_files(project_root, cap=PATH_SCAN_CAP + 1))) > PATH_SCAN_CAP:
+                    fix_errors.append(f"Scan truncated at {PATH_SCAN_CAP} Python files; the rest are unchecked")
+                else:
+                    fixed_issues.append("[FIXED] All paths already use forward slashes")
 
         except Exception as e:
             error_msg = f"Could not fix paths: {e}"
@@ -709,11 +740,13 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                 "Level 0 (Pre-Flight Sanity Guard)", str(e), severity="ERROR", error_type="PathFixError"
             )
 
+    nothing_changed = not any(issue.startswith("[FIXED]") and " file" in issue for issue in fixed_issues)
     response = {
         "preflight_fixes_applied": fixed_issues,
         "preflight_fix_errors": fix_errors,
+        "preflight_no_progress": nothing_changed,
         "preflight_ready_to_retry": True,
-        "auto_fix_complete": len(fix_errors) == 0,
+        "auto_fix_complete": not fix_errors and encoding_check,
         "auto_fix_applied": list(state.get("auto_fix_applied", [])) + fixed_issues,
     }
     if not state.get("encoding_check"):
@@ -725,7 +758,11 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                 "encoding_non_utf8_files": remaining_non_utf8,
                 "encoding_nonascii_files": remaining_non_utf8 + remaining_disruptive,
                 "encoding_check_error": encoding_check_error,
-                "encoding_manual_only": encoding_manual_only,
+                "encoding_manual_only": encoding_manual_only or (nothing_changed and not encoding_check),
             }
         )
+    if not state.get("windows_path_check") and nothing_changed:
+        response["windows_path_manual_only"] = True
+    for line in fixed_issues + fix_errors:
+        print(f"[LEVEL 0] {line}", file=sys.stderr)
     return response

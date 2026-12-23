@@ -100,6 +100,7 @@ from sdlc_engine.security import (
     node_windows_path_check,
     preflight_guard_merge_node,
 )
+from sdlc_engine.session.backup_manager import is_safe_session_id
 from sdlc_engine.shared.logging.logger_factory import get_logger
 from sdlc_engine.standards.integration import apply_standards_at_step
 
@@ -339,7 +340,7 @@ def output_node(state: FlowState) -> dict:
                 step_failures.append(key)
         if step_failures:
             final_status = "FAILED"
-        elif state.get(StepKeys.WARNINGS):
+        elif state.get(StepKeys.WARNINGS) or state.get(StepKeys.PREFLIGHT_STATUS) == "FAILED":
             final_status = "PARTIAL"
         else:
             final_status = "OK"
@@ -830,7 +831,9 @@ def create_initial_state(session_id: str = "", project_root: str = "", user_mess
     # All other fields will be created/updated by nodes
     initial_state = FlowState(
         # Immutable session info - session_id left for node_session_loader unless provided
-        **({"session_id": session_id} if session_id else {}),
+        **({"session_id": session_id} if is_safe_session_id(session_id) else {}),
+        preflight_no_progress=False,
+        preflight_retry_count=0,
         timestamp=datetime.now().isoformat(),
         project_root=project_root,
         # User input - NEVER MODIFIED - this is the original prompt for Claude

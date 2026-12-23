@@ -79,13 +79,13 @@ Each rewrite takes a backup first (fail-closed), writes atomically, is verified,
 
 ## 4. Recovery Loop & Bounds
 
-- **Manual-only findings:** when nothing can be auto-fixed (`encoding_manual_only`), the pipeline reports and continues without retrying.
+- **No retry without progress:** when nothing can be auto-fixed (`encoding_manual_only`), or a fix pass changes no file (backup or write refused), the pipeline reports and continues without retrying.
 - **Retry Budget:** `MAX_PREFLIGHT_ATTEMPTS = 3` (enforced in graph routing via `ask_preflight_guard_fix`).
 - **Interactive Terminal Resolution:** In interactive environments (`sys.stdin.isatty() == True`), prompts operator with explicit action choices:
   - `[auto-fix]`: Apply the rewrites in section 3.
   - `[skip]`: Proceed with current files (logs non-blocking warnings).
 - **Headless & CI/CD Default:** When `sys.stdin.isatty() == False`, automatically defaults to `auto-fix` for repairable violations, preventing pipeline stalls.
-- **After the last attempt:** `preflight_fatal_failure = True` is set and the pipeline continues to Level 1. No pipeline step acts on this flag, and there is no automatic human escalation. Manual-only findings do not set it.
+- **After the last attempt:** `preflight_fatal_failure = True` is set and the pipeline continues to Level 1. No pipeline step acts on this flag, and there is no automatic human escalation. Manual-only findings and passes that change nothing do not set it.
 - **State Synchronization:** On successful check pass or verified auto-fix completion, `preflight_guard_merge_node` cleanses all error flags and registers `encoding_check = True`.
 
 ---
@@ -101,9 +101,9 @@ Each rewrite takes a backup first (fail-closed), writes atomically, is verified,
 | `encoding_manual_only` | `bool` | `True` when the check failed and no file has a safe rewrite |
 | `encoding_check_error` | `Optional[str]` | Concise violation summary reporting first 3 problem files per category (None on pass) |
 | `preflight_status` | `str` | `"OK"` (all checks passed) or `"FAILED"` (triggering recovery / HITL) |
-| `preflight_guard_errors` | `List[str]` | Cumulative error strings across Level 0 pre-flight guard checks ([] on all checks pass) |
+| `preflight_guard_errors` | `List[str]` | Error strings from the latest merge pass ([] on all checks pass); the `errors` field accumulates them |
 | `auto_fix_complete` | `bool` | `True` when preflight checks pass or auto-fix succeeds with zero residual errors; `False` otherwise |
 | `auto_fix_applied` | `List[str]` | Cumulative list of auto-fixes applied across recovery iterations |
-| `preflight_retry_count` | `int` | Pre-flight retry attempt counter (1..3) |
+| `preflight_retry_count` | `int` | Pre-flight retry attempt counter (reaches 4 when the attempts are used up) |
 | `preflight_fixes_applied` | `List[str]` | Applied repair notifications from current recovery run |
 | `preflight_fix_errors` | `List[str]` | Any fix, validation, or rollback errors encountered during recovery |

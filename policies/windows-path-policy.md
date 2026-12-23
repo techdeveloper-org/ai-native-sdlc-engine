@@ -48,7 +48,7 @@ A candidate is a drive letter, colon and backslash not preceded by a letter, dig
 Comments whose text from the drive letter onwards is one path.
 
 ### 3.2 Reported for a Manual Fix
-Every path in a code string (`str`, `bytes` or f-string), comments that mix a path with other text, unparseable files and non-UTF-8 files. Each is reported with file, line and reason. A program may depend on the exact characters of a string in ways no static analysis can rule out (even `open(p).name` returns them), so these are for a person to change.
+Every path in a code string (`str`, `bytes` or f-string), comments that mix a path with other text (including any comment where a directory holds a space outside a well-known Windows folder name such as `Program Files`), unparseable files and non-UTF-8 files. Each is reported with file, line and reason. A program may depend on the exact characters of a string in ways no static analysis can rule out (even `open(p).name` returns them), so these are for a person to change.
 
 ### 3.3 Safety Steps
 1. Fail-closed backup before any write, only for files that will change.
@@ -64,7 +64,8 @@ Every path in a code string (`str`, `bytes` or f-string), comments that mix a pa
 - **Retry Budget:** `MAX_PREFLIGHT_ATTEMPTS = 3` (enforced in graph routing / `ask_preflight_guard_fix`).
 - **Interactive Resolution:** interactive terminals offer `[auto-fix/skip]`.
 - **Non-Interactive Default:** `auto-fix` when `sys.stdin.isatty() == False`.
-- **Failure Escalation:** after 3 attempts, including when a fix attempt leaves errors, `preflight_fatal_failure = True` is set and the run continues to Level 1 with warnings.
+- **No progress:** a fix pass that changes no file (nothing fixable, backup or write refused) is not repeated. The run continues to Level 1 with the errors reported, and `preflight_fatal_failure` is not set.
+- **Failure Escalation:** only when 3 passes that each changed something still leave the check failing is `preflight_fatal_failure = True` set; the run continues to Level 1.
 - **Manual-Only Findings:** when the path check is the only failure and nothing is auto-fixable, the run goes straight to Level 1 with the findings logged; no retries.
 - **State Cleanup:** on a passing check, `preflight_guard_merge_node` clears `preflight_guard_errors`.
 
@@ -76,11 +77,11 @@ Every path in a code string (`str`, `bytes` or f-string), comments that mix a pa
 |:---|:---|:---|
 | `windows_path_check` | `bool` | `True` if no backslash paths exist or on non-Windows; `False` if detected |
 | `windows_path_check_error` | `Optional[str]` | Truncated error message containing first 2 problem files, e.g. `Backslash paths found: app.py, utils.py` (None on pass) |
-| `windows_path_violating_files` | `List[str]` | Relative paths of all project files confirmed to contain Windows drive paths (POSIX forward slashes, [] on pass) |
+| `windows_path_violating_files` | `List[str]` | Relative paths of non-test project files with Windows drive paths, plus files that could not be read (POSIX forward slashes, [] on pass) |
 | `preflight_status` | `str` | `"OK"` (all checks passed) or `"FAILED"` (triggering recovery) |
 | `preflight_guard_errors` | `List[str]` | Errors encountered across pre-flight guard checks and recovery ([] on all checks pass) |
 | `auto_fix_complete` | `bool` | `True` when preflight checks pass or auto-fix succeeds with zero errors; `False` otherwise |
 | `auto_fix_applied` | `List[str]` | Cumulative list of auto-fixes applied |
-| `preflight_retry_count` | `int` | Attempt counter (1..3) |
+| `preflight_retry_count` | `int` | Attempt counter (reaches 4 when the attempts are used up) |
 | `preflight_fixes_applied` | `List[str]` | Applied repair notifications from current recovery run |
 | `preflight_fix_errors` | `List[str]` | Any fix or validation errors encountered |

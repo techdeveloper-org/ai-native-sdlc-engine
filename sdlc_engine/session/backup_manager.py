@@ -25,6 +25,18 @@ from sdlc_engine.shared.logging.logger_factory import get_logger
 logger = get_logger(__name__)
 
 
+def is_safe_session_id(session_id: str) -> bool:
+    """Report whether a session id can be used as a single directory name.
+
+    Args:
+        session_id: Candidate identifier.
+
+    Returns:
+        bool: True for letters, digits, dot, dash and underscore without ``..``.
+    """
+    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", session_id or "")) and ".." not in session_id
+
+
 class FileTransaction:
     """Atomic file modification context manager with rollback semantics.
 

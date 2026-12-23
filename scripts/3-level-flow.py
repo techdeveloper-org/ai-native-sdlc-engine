@@ -335,7 +335,9 @@ def run_langgraph_engine(session_id: str = "", project_root: str = "", user_mess
         user_message = _capture_user_message()
     if session_id:
         session_id = _bind_hook_session({"session_id": session_id}) or session_id
-    else:
+    from sdlc_engine.session.backup_manager import is_safe_session_id
+
+    if not is_safe_session_id(session_id):
         session_id = _generate_session_id()
     if not project_root:
         project_root = _get_project_root()
@@ -483,7 +485,15 @@ def main():
 
         print(f"[DEBUG] sys.argv: {sys.argv}", file=sys.stderr)
 
-        for arg in sys.argv[1:]:
+        argv = sys.argv[1:]
+        if "--project" in argv[:-1]:
+            at = argv.index("--project")
+            argv[at : at + 2] = [f"--project={argv[at + 1]}"]
+        if "--project" in argv:
+            print("ERROR: --project needs a directory", file=sys.stderr)
+            sys.exit(2)
+
+        for arg in argv:
             print(f"[DEBUG] Processing arg: {arg}", file=sys.stderr)
             if arg.startswith("--session-id="):
                 session_id = arg.split("=", 1)[1]
@@ -524,6 +534,10 @@ def main():
         # Run engine (user_message auto-captured from stdin if not provided)
         if not user_message:
             user_message = _capture_user_message()
+
+        if project_root and not os.path.isdir(project_root):
+            print(f"ERROR: project directory does not exist: {project_root}", file=sys.stderr)
+            sys.exit(2)
 
         discarded_prefix = discarded_message_prefix(user_message)
         if discarded_prefix is not None:

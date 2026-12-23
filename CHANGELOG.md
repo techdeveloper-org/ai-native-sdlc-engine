@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.5.1] - 2026-12-23
+
+### Fixed
+- `session_id`, `user_message` and the other keep-first state fields reached graph nodes empty (#365), so Level 0 rewrote files without a backup.
+- Level 0 no longer restores an older backup over later edits, reports unfinished fixes as success, retries a pass that changes nothing, or stays silent in headless runs. A failed pre-flight now yields `PARTIAL`.
+- `3-level-flow.py` accepts `--project PATH` and stops on a missing directory instead of using the current one.
+- With `langgraph-checkpoint-sqlite` installed the compiled graph crashed on first use (context manager passed as the checkpointer).
+- Comment paths followed by other backslash text are reported, unreadable files fail the path check, `path-ok` works in unparseable files, and the encoding report names the right character.
+
+---
+
 ## [2.5.0] - 2026-12-23
 
 ### Fixed
