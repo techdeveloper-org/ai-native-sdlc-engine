@@ -7,7 +7,7 @@ of failing:
 1. No agent or skill name appears as a string literal on the selection code
    path outside test fixtures. Asserted by parsing every module in
    ``langgraph_engine/selection`` and intersecting its string literals and
-   comments against the live 528-agent / 1034-skill catalogue. The companion
+   comments against the live 539-agent / 1062-skill catalogue. The companion
    negative plants a real name into a temporary module and requires the same
    detector to flag it.
 2. Ten sample task descriptions each return a ranked agent set in which every
@@ -25,7 +25,7 @@ that returns the same agents for every task has no collisions and no value.
 its negative substitutes a deliberately non-discriminating scorer and requires
 the same measurement to fail.
 
-Every count asserted here was measured against claude-global-library 29.97.4
+Every count asserted here was measured against claude-global-library 29.149.0
 (re-measured 2026-09-13; first measured against 29.73.0).
 Where a figure could drift with an upstream library release the assertion says
 so and is written as a bound rather than an equality.
@@ -47,7 +47,6 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from sdlc_engine.standards.resolver import LibrarySetupError, locate_library_root  # noqa: E402
 from sdlc_engine.agents import (  # noqa: E402
     DomainKgAdapter,
     Lexicon,
@@ -63,6 +62,7 @@ from sdlc_engine.agents.catalogue import CatalogueUnavailable  # noqa: E402
 from sdlc_engine.agents.ids import candidate_refs, normalise_ref  # noqa: E402
 from sdlc_engine.agents.risk import ENV_MAX_FILES, ENV_MAX_PATHS, probe_builder_coverage  # noqa: E402
 from sdlc_engine.agents.selector import REASON_NO_QUERY_TERMS, ComplexityOutOfRange, build_lexicon  # noqa: E402
+from sdlc_engine.standards.resolver import LibrarySetupError, locate_library_root  # noqa: E402
 
 SELECTION_PACKAGE = PROJECT_ROOT / "sdlc_engine" / "agents"
 SPRINT_ISSUES = PROJECT_ROOT / "docs" / "phase-6-sprint" / "github_issues.json"
@@ -71,15 +71,15 @@ ROUTING_MAP = PROJECT_ROOT / "docs" / "phase-7-routing" / "routing_map.json"
 SAMPLE_STRIDE = 4
 SAMPLE_SIZE = 10
 
-EXPECTED_DOMAIN_COUNT = 104
-EXPECTED_TOTAL_EDGES = 7527
-EXPECTED_AGENT_COUNT = 528
-EXPECTED_SKILL_COUNT = 1034
-NAIVE_READER_BLIND_SPOT_EDGES = 490
+EXPECTED_DOMAIN_COUNT = 105
+EXPECTED_TOTAL_EDGES = 7667
+EXPECTED_AGENT_COUNT = 539
+EXPECTED_SKILL_COUNT = 1062
+NAIVE_READER_BLIND_SPOT_EDGES = 507
 NAIVE_READER_BLIND_SPOT_DOMAINS = 7
 
 MEASURED_CONTAINER_CENSUS = {
-    ("bare", "type"): 62,
+    ("bare", "type"): 63,
     ("edges", "type"): 23,
     ("bare", "edge_type"): 7,
     ("relationships", "type"): 7,
@@ -262,8 +262,14 @@ class TestNoHardcodedNames:
         assert len(names) == EXPECTED_AGENT_COUNT + EXPECTED_SKILL_COUNT
 
         SELECTION_MODULES = {
-            "__init__.py", "catalogue.py", "explainability.py", "ids.py",
-            "kg_adapter.py", "lexicon.py", "risk.py", "selector.py",
+            "__init__.py",
+            "catalogue.py",
+            "explainability.py",
+            "ids.py",
+            "kg_adapter.py",
+            "lexicon.py",
+            "risk.py",
+            "selector.py",
         }
         modules = sorted([p for p in SELECTION_PACKAGE.glob("*.py") if p.name in SELECTION_MODULES])
         assert modules, "no modules found on the selection path"
@@ -327,7 +333,7 @@ class TestKgAdapterConformance:
     def test_container_and_edge_type_census_matches_the_measured_shapes(self, adapter):
         """The six container/edge-type combinations occur at their measured counts.
 
-        Counts are for library 29.97.4. An upstream release may legitimately
+        Counts are for library 29.149.0. An upstream release may legitimately
         move a domain between shapes; what must not change is that all six
         forms are handled and every domain lands in one of them.
         """
@@ -360,7 +366,7 @@ class TestKgAdapterConformance:
         assert total == EXPECTED_TOTAL_EDGES
 
     def test_the_naive_edges_only_reader_loses_edges_this_adapter_keeps(self, adapter):
-        """NEGATIVE CONTROL: the pre-ADR-015 reader silently drops 490 edges.
+        """NEGATIVE CONTROL: the pre-ADR-015 reader silently drops 507 edges.
 
         If this control ever passes -- if the naive reader loses nothing -- then
         the assertion above is no longer testing anything, because the corpus

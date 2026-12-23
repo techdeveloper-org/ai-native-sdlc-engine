@@ -8,7 +8,7 @@ conditional execution, quality gates, and automated software development lifecyc
 import sys
 from typing import Any
 
-__version__ = "2.2.1"
+__version__ = "2.2.2"
 
 # Bind compatibility aliases into sys.modules
 _SUBMODULE_MAP = {
