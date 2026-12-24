@@ -3,7 +3,7 @@
 > **The Universal, Model-Agnostic Zero-Debt SDLC Automation Framework**
 > *Automate the entire software engineering lifecycle — from task planning to merged PR — with continuous technical debt auto-remediation across any AI model, IDE, terminal, or CI/CD pipeline.*
 
-**Version:** 2.7.5 | **Last Updated:** 2026-12-25
+**Version:** 2.7.6 | **Last Updated:** 2026-12-25
 
 [![Version](https://img.shields.io/badge/Version-2.1.1-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-green)](https://python.org)
@@ -108,7 +108,7 @@ flowchart LR
 
     subgraph P1["PHASE 1: Foundation & Context Sync (Levels 0-1)"]
         direction TB
-        S0["<b>Stage 0: Pre-Flight Guard</b><br/>Paths · UTF-8 · Unicode · Locks<br/><i>(Policies 1-6)</i>"]
+        S0["<b>Stage 0: Pre-Flight Guard</b><br/>Paths · UTF-8 · Unicode · Recovery<br/><i>(Policies 1-6)</i>"]
         S1["<b>Stage 1: Context & State Sync</b><br/>Session UUID · Spend Caps · Token Budget<br/><i>(Policies 7-9)</i>"]
         S0 --> S1
     end
@@ -183,14 +183,14 @@ The following sections explain the exact chronological execution order across ea
 
 #### Stage 0: Pre-Flight Guard & Environment Sanitization (Level 0, Steps 1–6)
 * **Chronological Position**: **First Step (T = 0)**. Executes immediately upon receiving any command or task prompt, before any context is hydrated or files are touched.
-* **Why this order?**: A drive path with backslashes can silently change a string, a character Python cannot parse stops a `.py` file with a `SyntaxError`, and a previous run can leave a lockfile behind. These are worth knowing before anything else is processed.
+* **Why this order?**: A drive path with backslashes can silently change a string, a character Python cannot parse stops a `.py` file with a `SyntaxError`. These are worth knowing before anything else is processed.
 
 | Step # | Policy Specification | Execution Class | Enforced Rule & Invariant | Downstream Output / Handoff |
 |:---:|:---|:---:|:---|:---|
 | **1** | [`policies/windows-path-policy.md`](policies/windows-path-policy.md) | Transformative | Detects hardcoded Windows drive paths on every platform and reports them; rewrites comments only, never code, and keeps the drive letter. | Path findings and converted comments |
 | **2** | [`policies/encoding-validation-policy.md`](policies/encoding-validation-policy.md) | Warns by default; stops the run with `SDLC_STRICT_PREFLIGHT=1` or an interactive abort | Checks `.py` files for a UTF-8 BOM, null bytes and non-UTF-8 bytes; reports characters that stop a `.py` file compiling, when Python's error names them; strings and comments are left alone. | Findings; safe rewrites applied |
 | **3** | [`policies/unicode-fix-policy.md`](policies/unicode-fix-policy.md) | Transformative (console) / report-only (files) | Sets the console streams to UTF-8 and warns about mixed line endings, control characters, bidi controls and lossy characters. Project files are not rewritten. Runs only in the pipeline, not in the plugin or MCP tools. | UTF-8 console, audit state keys |
-| **4** | [`policies/recovery-policy.md`](policies/recovery-policy.md) | Recovery Ladder | Scans for dangling `.lock` files or crashed runs from prior sessions; auto-recovers clean state. | Clean workspace & lock flags |
+| **4** | [`policies/recovery-policy.md`](policies/recovery-policy.md) | Recovery Ladder | Recovers from failed Level 0 path and encoding checks: backed-up auto-fix, at most 3 passes, then the escalation gate. `--dry-run` does not stop these rewrites. | Fixed files, or the problems left for a person |
 | **5** | [`policies/user-preferences-policy.md`](policies/user-preferences-policy.md) | Transformative | Loads developer persona, language preferences (Hinglish/English), and output formatting styles. | User preference profile |
 | **6** | [`policies/context-reading-policy.md`](policies/context-reading-policy.md) | Guardrail | Mandates reading `README.md`, `SRS.md`, and `AGENTS.md` before coding, capped at 800 lines budget. | Project baseline context |
 
@@ -393,6 +393,7 @@ python scripts/3-level-flow.py --invoked-by=run-pipeline \
 
 # 3. Plan & Decompose only (read-only planning: no issue, branch, commit or project file
 #    change, with or without --dry-run; session logs still go under your home directory)
+#    With other commands --dry-run does NOT stop Level 0 auto-fix from rewriting files.
 python scripts/3-level-flow.py --invoked-by=plan \
   --message="Design payment reconciliation service"
 
@@ -475,7 +476,7 @@ The engine operates under **47 autonomous governance policies** housed in [`poli
 | [`policies/encoding-validation-policy.md`](policies/encoding-validation-policy.md) | Checks Python `.py` files only: UTF-8 BOM, null bytes, non-UTF-8 bytes and characters that stop a file compiling. | Reports characters that stop a `.py` file compiling, when Python's error names them; strings and comments are left alone. A closing smart quote that leaves a string unterminated gets a warning with file and line when it is on the line Python reports (a quote on a later line of a multi-line string is not warned about). |
 | [`policies/windows-path-policy.md`](policies/windows-path-policy.md) | Detects and reports hardcoded Windows drive paths on every platform. | Reports `r"C:\Users\app\main.py"` in code for a manual fix; rewrites the same path in a comment to `C:/Users/app/main.py`. Code is never changed automatically and drive letters are not stripped. |
 | [`policies/context-reading-policy.md`](policies/context-reading-policy.md) | Mandatory pre-flight mandate requiring the agent to read `README.md`, `SRS.md`, and `CLAUDE.md` before coding. | Prevents an agent from rewriting a working authentication module simply because it didn't read the existing architecture spec first. |
-| [`policies/recovery-policy.md`](policies/recovery-policy.md) | Emergency Level -1 recovery ladder that executes when environment or pre-flight checks fail. | If a corrupted temporary cache or broken lockfile is detected during startup, auto-recovers the workspace to a clean state before restarting the pipeline. |
+| [`policies/recovery-policy.md`](policies/recovery-policy.md) | Level 0 recovery that runs when a path, encoding or console check fails. | A `.py` file with a UTF-8 BOM is backed up, rewritten and checked again; a file with a null byte is reported for a manual fix. |
 | [`policies/error-recovery-policy.md`](policies/error-recovery-policy.md) | Operational error-recovery protocol with retry budgets, fallback ladders, and exponential backoff. | If a rate-limit error (HTTP 429) occurs during an API call, applies an exponential jittered backoff rather than crashing the pipeline. |
 
 ### 2. Architecture, Graph & Pattern Intelligence (6 Policies)

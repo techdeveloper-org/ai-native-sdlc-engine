@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.6] - 2026-12-25
+
+### Fixed
+- Auto-fix diffs no longer overwrite each other: the file name now holds the file stem, microseconds and a random suffix (#385).
+- A session log folder that cannot be created no longer crashes Level 0; the run warns and rewrites nothing (#385).
+- The recovery prompt says that an unrecognised answer, Ctrl-C or end of input selects auto-fix, and warns when it does (#385).
+- The recovery policy and README now describe Level 0 recovery as it runs, including that `--dry-run` does not stop its rewrites; the lockfile, crashed-run and cache recovery claims are removed (#385).
+
+---
+
 ## [2.7.5] - 2026-12-25
 
 ### Fixed

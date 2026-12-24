@@ -1,7 +1,7 @@
 # System Requirements Analysis
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.7.5
+**Version:** 2.7.6
 **Date:** 2026-12-25
 **Author:** AI-Native SDLC Engine Team
 
@@ -1220,3 +1220,4 @@ User Prompt
 | 2026-12-24 | 2.7.3 | Faster sdlc-tools server start (#377) | AC-373 (Updated 2026-12-24): starting the sdlc MCP server and calling its tools SHALL NOT load the pipeline, the LLM client, langgraph or anthropic; every compatibility alias SHALL still import, and the dry-run guard SHALL hold whichever module is imported first. No start time is promised: a first start downloads the dependencies. tests/test_lazy_package_imports.py, tests/e2e/test_mcp_lazy_startup.py and tests/e2e/test_import_order_keeps_dry_run.py pass. | Done |
 | 2026-12-25 | 2.7.4 | Encoding policy matches behaviour (#381) | AC-363 (Updated 2026-12-25): the encoding check SHALL cover `.py` files only; a typographic quote on the line Python reports for an unterminated string SHALL warn with file and line, SHALL NOT fail the check and SHALL NOT be rewritten. tests/e2e/test_encoding_policy.py passes. | Done |
 | 2026-12-25 | 2.7.5 | Unicode policy matches behaviour (#383) | AC-352 (Updated 2026-12-25): audit findings warn on stderr, piped prompts are read as UTF-8, and the policy lists its exceptions. | Done |
+| 2026-12-25 | 2.7.6 | Recovery policy matches behaviour (#385) | AC-368 (Updated 2026-12-25): every auto-fix rewrite SHALL keep its own diff; an unusable session log folder SHALL warn and SHALL NOT crash Level 0; a recovery prompt that falls back to auto-fix SHALL warn. tests/e2e/test_recovery_policy.py passes. | Done |

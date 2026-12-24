@@ -358,7 +358,9 @@ class BackupManager:
         Args:
             file_path: Path to file.
             step: Step name.
-            label: Custom label for diff file.
+            label: Kind of change, added to the diff file name. The name also
+                holds the file stem, the time to the microsecond and a random
+                suffix, so no diff overwrites another.
 
         Returns:
             Path to diff file, or None if error.
@@ -401,9 +403,9 @@ class BackupManager:
 
             diff_content = "\n".join(diff_lines)
 
-            diff_label = label or target_path.stem
-            timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
-            diff_filename = f"{step}_{diff_label}_{timestamp_str}.diff"
+            timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+            name_parts = (step, label, target_path.stem[:40], timestamp_str, uuid.uuid4().hex[:8])
+            diff_filename = "_".join(part for part in name_parts if part) + ".diff"
             diff_file = self.diff_dir / diff_filename
 
             tmp_token = f"{os.getpid()}_{threading.get_ident()}_{uuid.uuid4().hex[:8]}"
