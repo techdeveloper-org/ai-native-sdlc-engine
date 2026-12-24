@@ -80,9 +80,9 @@ def test_patch_targets_and_submodules_resolve_through_an_alias():
         "with patch('sdlc_engine.call_graph_analyzer.analyze_impact_before_change', 'patched'):\n"
         "    from sdlc_engine.analysis import call_graph_analyzer\n"
         "    assert call_graph_analyzer.analyze_impact_before_change == 'patched'\n"
+        "import sdlc_engine.selection.selector as through_alias\n"
         "with patch('sdlc_engine.selection.selector.build_lexicon', 'patched'):\n"
-        "    from sdlc_engine.selection.selector import build_lexicon\n"
-        "    assert build_lexicon == 'patched'\n"
+        "    assert through_alias.build_lexicon == 'patched'\n"
     )
 
 
