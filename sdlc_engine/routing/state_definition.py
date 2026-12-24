@@ -481,7 +481,7 @@ class FlowState(TypedDict, total=False):
     step2_issue_created: bool  # Issue successfully created
     step2_title: Optional[str]  # Issue title
     step2_label: Optional[str]  # Issue label (bug/feature/enhancement/etc)
-    step2_status: Optional[str]  # Creation status (OK/ERROR/FALLBACK)
+    step2_status: Optional[str]  # Creation status (OK/ERROR/SKIPPED/DRY_RUN_SKIPPED)
     step2_execution_time_ms: Optional[float]
     step2_error: Optional[str]
 
@@ -490,7 +490,7 @@ class FlowState(TypedDict, total=False):
     step3_original_branch: Optional[str]  # Originally requested branch name
     step3_branch_created: bool  # Branch successfully created
     step3_conflict_detected: Optional[bool]  # True if branch name collision was found & auto-resolved
-    step3_status: Optional[str]  # Creation status (OK/ERROR)
+    step3_status: Optional[str]  # Creation status (OK/ERROR/SKIPPED/DRY_RUN_SKIPPED)
     step3_execution_time_ms: Optional[float]
     step3_error: Optional[str]
 

@@ -397,7 +397,6 @@ def calculate_graph_complexity(
         cyclomatic_avg = (analyzer.cyclomatic or {}).get("avg_cyclomatic", 0.0)
 
         try:
-            local_graph_cache.parent.mkdir(parents=True, exist_ok=True)
             result_data = {
                 "version": "1.2.0",
                 "analyzed_at": __import__("datetime").datetime.now().isoformat(),
@@ -407,7 +406,9 @@ def calculate_graph_complexity(
                 "cyclomatic_metrics": analyzer.cyclomatic or {},
                 "graph_complexity_score": graph_score,
             }
-            local_graph_cache.write_text(json.dumps(result_data, indent=2, default=str), encoding="utf-8")
+            if os.environ.get("SDLC_READ_ONLY") != "1":
+                local_graph_cache.parent.mkdir(parents=True, exist_ok=True)
+                local_graph_cache.write_text(json.dumps(result_data, indent=2, default=str), encoding="utf-8")
         except OSError as exc:
             _LOG.debug(f"[complexity] graph cache write skipped: {exc}")
 

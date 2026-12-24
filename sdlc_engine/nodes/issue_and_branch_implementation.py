@@ -142,7 +142,8 @@ def step2_github_issue_creation(state: FlowState) -> Dict[str, Any]:
     """Step 8: Create GitHub issue for tracking the implementation task.
 
     Skips issue creation for very short prompts, system notifications, and
-    LLM-analysis failures.  Falls back gracefully when GitHub is unreachable.
+    LLM-analysis failures.  A failed creation reports ERROR with the reason and
+    does not stop the run.
 
     Returns step2_* keys including issue_id, issue_url, and status.
     """
@@ -223,6 +224,7 @@ def step2_github_issue_creation(state: FlowState) -> Dict[str, Any]:
         if isinstance(plan_text, dict):
             plan_text = str(plan_text)
 
+        error = "GitHub workflow is unavailable"
         if Level3GitHubWorkflow is not None:
             try:
                 workflow = Level3GitHubWorkflow(session_dir=session_path or ".", repo_path=project_root)
@@ -245,18 +247,20 @@ def step2_github_issue_creation(state: FlowState) -> Dict[str, Any]:
                         "step2_status": "OK",
                     }
                 else:
-                    logger.warning("GitHub issue creation failed: {}. Using fallback.", result.get("error"))
+                    error = str(result.get("error") or "unknown error")
+                    logger.error("GitHub issue creation failed: {}", error)
             except Exception as gh_err:
-                logger.warning("Level3GitHubWorkflow unavailable: {}. Using fallback.", gh_err)
+                error = str(gh_err)
+                logger.error("GitHub issue creation failed: {}", gh_err)
 
-        # Fallback
         return {
             "step2_issue_id": "0",
             "step2_issue_url": "",
             "step2_issue_created": False,
             "step2_title": title,
             "step2_label": task_type,
-            "step2_status": "FALLBACK",
+            "step2_status": "ERROR",
+            "step2_error": error,
         }
 
     except Exception as e:
@@ -272,7 +276,7 @@ def step3_branch_creation(state: FlowState) -> Dict[str, Any]:
     """Step 9: Create feature branch for the implementation.
 
     Skips branch creation when no real GitHub issue exists (issue_id == 0).
-    Falls back gracefully when GitHub remote is unreachable.
+    A failed creation reports ERROR with the reason and does not stop the run.
 
     Returns step3_* keys including branch_name, branch_created, and status.
     """
@@ -290,6 +294,7 @@ def step3_branch_creation(state: FlowState) -> Dict[str, Any]:
             logger.info("Step 9: Skipping branch creation -- no GitHub issue created (issue_id=0)")
             return {"step3_branch_name": "", "step3_branch_created": False, "step3_status": "SKIPPED"}
 
+        error = "GitHub workflow is unavailable"
         if Level3GitHubWorkflow is not None:
             try:
                 workflow = Level3GitHubWorkflow(session_dir=session_path, repo_path=project_root)
@@ -306,16 +311,18 @@ def step3_branch_creation(state: FlowState) -> Dict[str, Any]:
                         "step3_status": "OK",
                     }
                 else:
-                    logger.warning("Branch creation failed: {}. Using fallback.", result.get("error"))
+                    error = str(result.get("error") or "unknown error")
+                    logger.error("Branch creation failed: {}", error)
             except Exception as gh_err:
-                logger.warning("Level3GitHubWorkflow unavailable for branch: {}. Using fallback.", gh_err)
+                error = str(gh_err)
+                logger.error("Branch creation failed: {}", gh_err)
 
-        # Fallback
         branch_name = "%s/issue-%s" % (branch_label, issue_id)
         return {
             "step3_branch_name": branch_name,
             "step3_branch_created": False,
-            "step3_status": "FALLBACK",
+            "step3_status": "ERROR",
+            "step3_error": error,
         }
 
     except Exception as e:

@@ -13,6 +13,7 @@ import os
 import sys
 import time
 
+from sdlc_engine.shared.run_mode import is_read_only
 from sdlc_engine.routing.flow_state import FlowState
 from sdlc_engine.routing.step_keys import MAX_PREFLIGHT_ATTEMPTS  # noqa: F401
 from sdlc_engine.shared.logging.error_logger import ErrorLogger
@@ -147,6 +148,8 @@ def preflight_guard_escalate_node(state: FlowState) -> dict:
         return {}
 
     summary = _preflight_summary(state)
+    if is_read_only():
+        summary += "\n[LEVEL 0] This is a read-only plan run, so nothing was auto-fixed."
     print(summary, file=sys.stderr)
     step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if step_summary:

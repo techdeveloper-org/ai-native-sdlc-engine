@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.2] - 2026-12-24
+
+### Fixed
+- `--invoked-by=plan` is read-only with or without `--dry-run`: no GitHub issue, Jira ticket, branch or commit, no Level 0 auto-fix, and no `.claude-graph/` or `flow-trace.json` in the project (#379).
+- A failed issue or branch creation reports `ERROR` with the reason instead of `OK` (#379).
+- A dry run no longer creates a Jira ticket when `ENABLE_JIRA=1`.
+
+---
+
 ## [2.7.1] - 2026-12-24
 
 ### Changed
