@@ -3,7 +3,8 @@
 Single implementation of the standard-stream reconfiguration that the Level 0
 pre-flight guard and every entry point previously performed independently. Seven
 copies existed across the codebase with three different failure policies; this
-module replaces all of them.
+module replaced them in the engine and its scripts. The hooks and the push-gate
+MCP server keep their own setup.
 
 The module sits at package top level on purpose. Importing
 ``sdlc_engine.security`` pulls the encoding scanner and the LLM pattern
@@ -19,6 +20,7 @@ cannot change observable behaviour.
 """
 
 import io
+import logging
 import sys
 from dataclasses import dataclass
 from typing import Optional, TextIO
@@ -30,6 +32,7 @@ from typing import Optional, TextIO
 ERRORS_POLICY: str = "backslashreplace"
 
 _STATE: "Optional[ConsoleState]" = None
+_logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -72,8 +75,12 @@ def _stream_encoding(stream: Optional[TextIO]) -> str:
     Returns:
         str: The stream's encoding, or "unknown" when it exposes none.
     """
-    encoding = getattr(stream, "encoding", None)
-    return str(encoding) if encoding else "unknown"
+    try:
+        encoding = getattr(stream, "encoding", None)
+        return str(encoding) if encoding else "unknown"
+    except Exception:  # noqa: BLE001 -- the bootstrap must never raise
+        _logger.warning("could not read a stream encoding", exc_info=True)
+        return "unknown"
 
 
 def _configure_stream(stream: Optional[TextIO]) -> bool:
@@ -92,36 +99,38 @@ def _configure_stream(stream: Optional[TextIO]) -> bool:
     if stream is None:
         return False
 
-    is_utf8 = _stream_encoding(stream).lower().replace("-", "") == "utf8"
-    if is_utf8 and getattr(stream, "errors", None) == ERRORS_POLICY:
-        return True
-
-    reconfigure = getattr(stream, "reconfigure", None)
-    if callable(reconfigure):
-        try:
-            reconfigure(encoding="utf-8", errors=ERRORS_POLICY)
+    try:
+        is_utf8 = _stream_encoding(stream).lower().replace("-", "") == "utf8"
+        if is_utf8 and getattr(stream, "errors", None) == ERRORS_POLICY:
             return True
-        except (ValueError, OSError, io.UnsupportedOperation):
-            pass
 
-    if is_utf8:
-        return True
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors=ERRORS_POLICY)
+                return True
+            except Exception:  # noqa: BLE001 -- fall back to wrapping the buffer
+                _logger.warning("could not reconfigure a standard stream", exc_info=True)
 
-    buffer = getattr(stream, "buffer", None)
-    if buffer is not None:
-        try:
-            wrapper = io.TextIOWrapper(buffer, encoding="utf-8", errors=ERRORS_POLICY)
-            if stream is sys.stdout:
-                sys.stdout = wrapper
-            elif stream is sys.stderr:
-                sys.stderr = wrapper
-            else:
-                return False
+        if is_utf8:
             return True
-        except (ValueError, OSError, io.UnsupportedOperation):
+
+        # Only stdout and stderr can be replaced. A wrapper built for any other
+        # stream would close that stream's buffer when it is garbage collected.
+        if stream is not sys.stdout and stream is not sys.stderr:
             return False
-
-    return False
+        buffer = getattr(stream, "buffer", None)
+        if buffer is None:
+            return False
+        wrapper = io.TextIOWrapper(buffer, encoding="utf-8", errors=ERRORS_POLICY)
+        if stream is sys.stdout:
+            sys.stdout = wrapper
+        else:
+            sys.stderr = wrapper
+        return True
+    except Exception:  # noqa: BLE001 -- the bootstrap must never raise
+        _logger.warning("could not wrap a standard stream", exc_info=True)
+        return False
 
 
 def ensure_utf8_console(
@@ -139,9 +148,9 @@ def ensure_utf8_console(
     Args:
         stdout: Stream to treat as stdout. Defaults to ``sys.stdout``.
         stderr: Stream to treat as stderr. Defaults to ``sys.stderr``.
-        stdin: Optional inbound stream. Only the push-gate MCP server passes
-            this, because it reads a JSON wire protocol from stdin; every other
-            call site leaves it None.
+        stdin: Optional inbound stream. The pipeline CLI passes it when stdin
+            is not a terminal, so a piped prompt is read as UTF-8. The push-gate
+            MCP server configures its own streams and does not call this.
 
     Returns:
         ConsoleState: The observed result. ``already_configured`` is True when

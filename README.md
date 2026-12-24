@@ -3,7 +3,7 @@
 > **The Universal, Model-Agnostic Zero-Debt SDLC Automation Framework**
 > *Automate the entire software engineering lifecycle — from task planning to merged PR — with continuous technical debt auto-remediation across any AI model, IDE, terminal, or CI/CD pipeline.*
 
-**Version:** 2.7.4 | **Last Updated:** 2026-12-25
+**Version:** 2.7.5 | **Last Updated:** 2026-12-25
 
 [![Version](https://img.shields.io/badge/Version-2.1.1-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-green)](https://python.org)
@@ -189,7 +189,7 @@ The following sections explain the exact chronological execution order across ea
 |:---:|:---|:---:|:---|:---|
 | **1** | [`policies/windows-path-policy.md`](policies/windows-path-policy.md) | Transformative | Detects hardcoded Windows drive paths on every platform and reports them; rewrites comments only, never code, and keeps the drive letter. | Path findings and converted comments |
 | **2** | [`policies/encoding-validation-policy.md`](policies/encoding-validation-policy.md) | Warns by default; stops the run with `SDLC_STRICT_PREFLIGHT=1` or an interactive abort | Checks `.py` files for a UTF-8 BOM, null bytes and non-UTF-8 bytes; reports characters that stop a `.py` file compiling, when Python's error names them; strings and comments are left alone. | Findings; safe rewrites applied |
-| **3** | [`policies/unicode-fix-policy.md`](policies/unicode-fix-policy.md) | Transformative (console) / report-only (files) | Sets the console streams to UTF-8 and reports mixed line endings, control characters, bidi controls and lossy characters. Project files are not rewritten. | UTF-8 console, audit state keys |
+| **3** | [`policies/unicode-fix-policy.md`](policies/unicode-fix-policy.md) | Transformative (console) / report-only (files) | Sets the console streams to UTF-8 and warns about mixed line endings, control characters, bidi controls and lossy characters. Project files are not rewritten. Runs only in the pipeline, not in the plugin or MCP tools. | UTF-8 console, audit state keys |
 | **4** | [`policies/recovery-policy.md`](policies/recovery-policy.md) | Recovery Ladder | Scans for dangling `.lock` files or crashed runs from prior sessions; auto-recovers clean state. | Clean workspace & lock flags |
 | **5** | [`policies/user-preferences-policy.md`](policies/user-preferences-policy.md) | Transformative | Loads developer persona, language preferences (Hinglish/English), and output formatting styles. | User preference profile |
 | **6** | [`policies/context-reading-policy.md`](policies/context-reading-policy.md) | Guardrail | Mandates reading `README.md`, `SRS.md`, and `AGENTS.md` before coding, capped at 800 lines budget. | Project baseline context |
@@ -512,7 +512,7 @@ The engine operates under **47 autonomous governance policies** housed in [`poli
 | [`policies/test-case-policy.md`](policies/test-case-policy.md) | Mandates Triad testing (Positive, Negative, Edge-case) for all implementations. | For an email validator, requires tests for valid email (positive), missing `@` (negative), and 255-character length boundary (edge case). |
 | [`policies/test-generation-policy.md`](policies/test-generation-policy.md) | Governs automated test suite generation and mocking strategies. | Detects JUnit5 + Mockito in Java projects and generates parameterized tests with isolated mocks and assertions. |
 | [`policies/common-failures-prevention.md`](policies/common-failures-prevention.md) | Pre-checks commands and tools against a knowledge base of known failure patterns. | Automatically converts Bash chained `&&` commands to PowerShell `;` chains on Windows to prevent runtime command failures. |
-| [`policies/unicode-fix-policy.md`](policies/unicode-fix-policy.md) | Configures UTF-8 console streams and audits text integrity without modifying files. | A file mixing CRLF and LF is listed in `unicode_mixed_line_endings`. |
+| [`policies/unicode-fix-policy.md`](policies/unicode-fix-policy.md) | Configures UTF-8 console streams and audits text integrity without modifying files. | A file mixing CRLF and LF is listed in `unicode_mixed_line_endings` and named in a stderr warning. |
 
 ### 5. Issue Lifecycle, PR & Git Governance (6 Policies)
 

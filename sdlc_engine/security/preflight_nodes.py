@@ -17,7 +17,7 @@ from pathlib import Path
 from sdlc_engine.console_bootstrap import ensure_utf8_console
 from sdlc_engine.routing.flow_state import FlowState
 from sdlc_engine.security.encoding_scan import scan_project_encodings
-from sdlc_engine.security.scan_utils import VENDOR_DIR_NAMES, iter_project_py_files
+from sdlc_engine.security.scan_utils import DEFAULT_SCAN_CAP, VENDOR_DIR_NAMES, iter_project_py_files
 from sdlc_engine.security.unicode_scan import scan_bytes
 from sdlc_engine.shared.logging.error_logger import ErrorLogger
 from sdlc_engine.shared.logging.step_logger import write_level_log
@@ -44,9 +44,18 @@ _TEXT_AUDIT_KEYS = {
     "bidi": "unicode_bidi_files",
     "lossy": "unicode_lossy_substitutions",
 }
+"""Recorded audit categories. ``zero-width`` findings are deliberately not recorded."""
+
+_AUDIT_LABELS = {
+    "unicode_mixed_line_endings": "Mixed line endings",
+    "unicode_control_char_files": "Control characters",
+    "unicode_bidi_files": "Bidirectional control characters",
+    "unicode_lossy_substitutions": "Replacement characters",
+}
+_AUDIT_PATH_LIMIT = 5
 
 
-def _audit_text_integrity(project_root: Path) -> dict:
+def _audit_text_integrity(project_root: Path) -> tuple:
     """Collect report-only text-shape findings for the project's Python files.
 
     The findings never influence ``unicode_check``: no repair path exists for
@@ -56,10 +65,12 @@ def _audit_text_integrity(project_root: Path) -> dict:
         project_root: Root directory to scan.
 
     Returns:
-        dict: One sorted list of relative POSIX paths per audit state key.
+        tuple: One sorted list of relative POSIX paths per audit state key, and
+            True when files beyond the cap were left unaudited.
     """
     found = {key: [] for key in _TEXT_AUDIT_KEYS.values()}
-    for path in iter_project_py_files(project_root):
+    paths = list(iter_project_py_files(project_root, cap=DEFAULT_SCAN_CAP + 1))
+    for path in paths[:DEFAULT_SCAN_CAP]:
         try:
             raw = path.read_bytes()
         except OSError as exc:
@@ -69,7 +80,36 @@ def _audit_text_integrity(project_root: Path) -> dict:
         for category in scan_bytes(raw).categories():
             if category in _TEXT_AUDIT_KEYS:
                 found[_TEXT_AUDIT_KEYS[category]].append(relative)
-    return found
+    return found, len(paths) > DEFAULT_SCAN_CAP
+
+
+def _report_text_audit(found: dict, truncated: bool) -> None:
+    """Print one warning per non-empty audit category, and one for truncation.
+
+    Non-printable characters in a path, such as bidirectional controls, are
+    escaped so a file name cannot disguise the warning.
+
+    Args:
+        found: Relative paths per audit state key.
+        truncated: True when the file cap left files unaudited.
+    """
+    for key, paths in found.items():
+        if not paths:
+            continue
+        shown = ", ".join(
+            "".join(char if char.isprintable() else ascii(char)[1:-1] for char in path)
+            for path in paths[:_AUDIT_PATH_LIMIT]
+        )
+        more = len(paths) - _AUDIT_PATH_LIMIT
+        if more > 0:
+            shown += f" (and {more} more)"
+        print(f"[LEVEL 0] {_AUDIT_LABELS[key]} (warning only) in {len(paths)} file(s): {shown}", file=sys.stderr)
+    if truncated:
+        print(
+            f"[LEVEL 0] Text audit truncated (warning only): only the first {DEFAULT_SCAN_CAP} "
+            "Python files were audited",
+            file=sys.stderr,
+        )
 
 
 def node_unicode_fix(state: FlowState) -> dict:
@@ -119,7 +159,9 @@ def node_unicode_fix(state: FlowState) -> dict:
             updates["auto_fix_applied"] = list(existing) + ["Unicode UTF-8 encoding"]
 
         try:
-            updates.update(_audit_text_integrity(_pr))
+            found, truncated = _audit_text_integrity(_pr)
+            updates.update(found)
+            _report_text_audit(found, truncated)
         except Exception as audit_error:  # noqa: BLE001
             _logger.warning("report-only text audit failed", extra={"error": str(audit_error)})
 

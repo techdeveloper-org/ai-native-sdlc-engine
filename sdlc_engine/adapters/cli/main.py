@@ -250,6 +250,9 @@ def _capture_user_message() -> str:
 
     # Try reading from stdin (hook/runner pipes JSON event here)
     if not sys.stdin.isatty():
+        from sdlc_engine.console_bootstrap import ensure_utf8_console
+
+        ensure_utf8_console(stdin=sys.stdin)
         try:
             raw_input = sys.stdin.read().strip()
             if raw_input:

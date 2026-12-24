@@ -24,7 +24,7 @@ tools are then missing from the session. Run this once in a terminal to fill the
 cache, then restart Claude Code:
 
 ```
-uvx --from git+https://github.com/techdeveloper-org/ai-native-sdlc-engine@v2.7.4 python -c pass
+uvx --from git+https://github.com/techdeveloper-org/ai-native-sdlc-engine@v2.7.5 python -c pass
 ```
 
 If the server still times out, raise the limit for the session, in milliseconds:
@@ -38,6 +38,9 @@ If the server still times out, raise the limit for the session, in milliseconds:
 | `fix_project` | Fixes them, backing up the originals |
 | `analyze_project` | Complexity and what depends on the files you will change |
 | `find_skills_and_agents` | Searches your skills and agents |
+
+The text-integrity audit of the Unicode policy (mixed line endings, control and bidi
+characters) runs only in the pipeline; `check_project` does not report it.
 
 ## Your own skills and agents
 
