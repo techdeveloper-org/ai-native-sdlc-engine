@@ -36,10 +36,30 @@ On a terminal two answers are offered:
 1. **"auto-fix"** - Attempt the fixes in the table below
 2. **"skip"** - Continue without fixing (user accepts risk)
 
-**Warning:** any other answer (for example `no`), an empty line, Ctrl-C, end of input
-or a read error also selects **auto-fix, which rewrites files**. The run prints a
+**Warning:** any other answer (for example `no`), an empty line, end of input or a
+read error also selects **auto-fix, which rewrites files**. The run prints a
 `[LEVEL 0] WARNING:` line to stderr when it falls back this way. Type `skip` to keep
-the files unchanged.
+the files unchanged. Ctrl-C is not an answer; see below.
+
+#### Ctrl-C at a Level 0 Prompt
+
+The pipeline script (`scripts/3-level-flow.py`) handles Ctrl-C itself, so it never
+selects an answer at this question or at the `continue/abort` question of the
+escalation gate. What it does depends on the platform. The exit codes below are the
+script's own; a wrapper such as `sdlc run` is interrupted too and may report another.
+
+| Platform | What Ctrl-C does |
+|----------|------------------|
+| Linux, macOS | The whole run ends at once with exit code 0. No further fix is applied and `preflight_status` is not set to `BLOCKED` |
+| Windows console (checked on Python 3.13) | Nothing until the prompt is answered or the CLI's 300 second limit ends the run. The answer typed next is still obeyed, so anything but `skip` rewrites files, and at the gate `continue` carries on. The run reports the signal and exits with code 0 only after the pipeline has finished, even after `abort` |
+
+In both cases the signal handler writes a `flow-trace.json` with status `interrupted`
+to the current directory, except in a read-only plan run. To keep the files on
+Windows, type `skip`; do not rely on Ctrl-C.
+
+A program that runs the graph without the CLI's signal handler gets
+`KeyboardInterrupt` at the prompt: the question then selects auto-fix with the
+warning, and the gate aborts.
 
 ### Step 3: Without a Terminal
 
@@ -80,8 +100,9 @@ check still fails.
 When a check still fails, the problems are listed on stderr (and appended to
 `GITHUB_STEP_SUMMARY` when set):
 
-- On a terminal with `CI` unset, the run asks `continue/abort`; `abort`, Ctrl-C or end
-  of input stops it. It does not ask again if the user already chose `skip`.
+- On a terminal with `CI` unset, the run asks `continue/abort`; `abort` or end of
+  input stops it (for Ctrl-C see Step 2). It does not ask again if the user already
+  chose `skip`.
 - Otherwise the run continues, or stops when `SDLC_STRICT_PREFLIGHT=1`.
 
 A stopped run has `preflight_status` `BLOCKED`.

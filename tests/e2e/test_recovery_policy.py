@@ -2,7 +2,9 @@
 
 Everything runs in child processes with a home folder of their own and only the
 variables they need, so nothing calls a network or a model and no credential is
-passed on. A terminal is simulated by replacing the streams of the child.
+passed on. The graph tests simulate a terminal by replacing the streams of the
+child. The Ctrl-C tests drive the CLI on a real terminal (a pseudo-terminal on
+Linux and macOS, a new console on Windows) and send it a real interrupt.
 """
 
 import json
@@ -10,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -26,6 +29,51 @@ _BOM_SOURCE = _BOM + b"x = 1\n"
 _CLEAN = b"x = 1\n"
 _WARNING = "[LEVEL 0] WARNING:"
 _TABLE = "VALIDATION CHECKS"
+_SIGNAL = "received signal"
+_STOPPED = "Run stopped"
+_CONSOLE_SCRIPT = """
+import ctypes, runpy, sys
+
+ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
+log, flow = sys.argv[1], sys.argv[2]
+sys.stderr = open(log, "w", encoding="utf-8", buffering=1)
+sys.argv = [flow, *sys.argv[3:]]
+runpy.run_path(flow, run_name="__main__")
+"""
+_KEYS_SCRIPT = """
+import ctypes, sys, time
+from ctypes import wintypes
+
+kernel = ctypes.WinDLL("kernel32")
+
+
+class Key(ctypes.Structure):
+    _fields_ = [("down", wintypes.BOOL), ("repeat", wintypes.WORD), ("vk", wintypes.WORD),
+                ("scan", wintypes.WORD), ("char", wintypes.WCHAR), ("state", wintypes.DWORD)]
+
+
+class Record(ctypes.Structure):
+    _fields_ = [("kind", wintypes.WORD), ("key", Key)]
+
+
+kernel.FreeConsole()
+if not kernel.AttachConsole(int(sys.argv[1])):
+    sys.exit(3)
+kernel.SetConsoleCtrlHandler(None, True)
+if sys.argv[2] == "interrupt":
+    kernel.GenerateConsoleCtrlEvent(0, 0)
+    time.sleep(1)
+else:
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    handle = wintypes.HANDLE(kernel.CreateFileW("CONIN$", 0xC0000000, 3, None, 3, 0, None))
+    records = [
+        Record(1, Key(down, 1, 13 if char == chr(13) else 0, 0, char, 0))
+        for char in sys.argv[3] + chr(13)
+        for down in (True, False)
+    ]
+    done = wintypes.DWORD()
+    kernel.WriteConsoleInputW(handle, (Record * len(records))(*records), len(records), ctypes.byref(done))
+"""
 _GRAPH_SCRIPT = """
 import builtins, io, json, sys
 
@@ -120,7 +168,7 @@ def _graph(folders: tuple, options: Optional[dict] = None, **extra: str) -> tupl
 
     Args:
         folders: Home and project folders.
-        options: ``terminal`` (typed text, or None for Ctrl-C) and ``state``.
+        options: ``terminal`` (typed text, or None for KeyboardInterrupt) and ``state``.
         **extra: Environment variables for the run.
 
     Returns:
@@ -196,14 +244,15 @@ def test_without_a_terminal_only_failing_checks_are_printed(folders: tuple) -> N
 @pytest.mark.parametrize(
     "typed, rewritten, warned",
     [("no\n", True, True), (None, True, True), ("", True, True), ("auto-fix\n", True, False), ("skip\n", False, False)],
-    ids=["unknown", "ctrl-c", "end-of-input", "auto-fix", "skip"],
+    ids=["unknown", "keyboard-interrupt-without-cli", "end-of-input", "auto-fix", "skip"],
 )
 def test_the_prompt_warns_when_it_falls_back_to_auto_fix(folders: tuple, typed, rewritten, warned) -> None:
     """Anything but a recognised answer rewrites files and says so.
 
     Args:
         folders: Home and project folders.
-        typed: Text typed at the prompt, or None for Ctrl-C.
+        typed: Text typed at the prompt, or None to raise KeyboardInterrupt, which
+            happens only when the graph runs without the CLI's signal handler.
         rewritten: Whether the file is expected to change.
         warned: Whether the warning is expected.
     """
@@ -216,6 +265,178 @@ def test_the_prompt_warns_when_it_falls_back_to_auto_fix(folders: tuple, typed, 
     assert (_WARNING in stderr) is warned
     assert _TABLE in report["screen"]
     assert "selects auto-fix, which rewrites files" in report["screen"]
+    assert "Ctrl-C" not in report["screen"]
+
+
+def _cli(folders: tuple, source: bytes) -> tuple:
+    """Prepare a CLI run that reaches a Level 0 prompt.
+
+    Args:
+        folders: Home and project folders.
+        source: Content of the project file.
+
+    Returns:
+        tuple: Arguments after the interpreter, and the environment.
+    """
+    home, project = folders
+    library = home / "library"
+    library.mkdir()
+    (library / "ORCHESTRATION_TEMPLATE.md").write_text("# Template\n\nPlan the task.\n", encoding="utf-8")
+    (library / "VERSION").write_text("1.0.0\n", encoding="utf-8")
+    (project / "bom.py").write_bytes(source)
+    argv = [str(_FLOW), "--invoked-by=implement", "--dry-run", f"--project={project}"]
+    return argv, _env(home, CLAUDE_GLOBAL_LIB_PATH=str(library), CLAUDE_HOOK_MODE="0")
+
+
+def _on_pty(folders: tuple, source: bytes, prompt: str, answer: Optional[str]) -> tuple:
+    """Run the CLI on a pseudo-terminal and answer or interrupt one prompt.
+
+    Args:
+        folders: Home and project folders.
+        source: Content of the project file.
+        prompt: Text that shows the prompt is open.
+        answer: Line to type, or None to deliver SIGINT.
+
+    Returns:
+        tuple: Exit code and the text written to stderr.
+    """
+    import pty
+    import select
+    import signal
+
+    home, project = folders
+    argv, env = _cli(folders, source)
+    master, slave = pty.openpty()
+    log = home / "stderr.txt"
+    screen = b""
+    deadline = time.monotonic() + 150
+    with log.open("wb") as errors:
+        child = subprocess.Popen(
+            [sys.executable, *argv], cwd=project, env=env, stdin=slave, stdout=slave, stderr=errors
+        )
+        os.close(slave)
+        answered = False
+        try:
+            while child.poll() is None:
+                assert time.monotonic() < deadline, screen[-2000:]
+                if select.select([master], [], [], 0.2)[0]:
+                    try:
+                        screen += os.read(master, 4096)
+                    except OSError:
+                        time.sleep(0.2)
+                if not answered and prompt.encode() in screen:
+                    answered = True
+                    time.sleep(1)
+                    if answer is None:
+                        child.send_signal(signal.SIGINT)
+                    else:
+                        os.write(master, answer.encode() + b"\n")
+        finally:
+            child.kill()
+            child.wait()
+            os.close(master)
+    assert answered, log.read_text(encoding="utf-8", errors="replace")[-3000:]
+    return child.returncode, log.read_text(encoding="utf-8", errors="replace")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX pseudo-terminal")
+@pytest.mark.parametrize("answer, rewritten", [(None, False), ("no", True)], ids=["sigint", "unknown-answer"])
+def test_cli_ctrl_c_at_the_fix_prompt_ends_the_run_without_rewriting(folders: tuple, answer, rewritten) -> None:
+    """A real SIGINT selects nothing; an unrecognised answer selects auto-fix.
+
+    Args:
+        folders: Home and project folders.
+        answer: Line typed at the prompt, or None for SIGINT.
+        rewritten: Whether the file is expected to change.
+    """
+    _, project = folders
+
+    code, stderr = _on_pty(folders, _BOM_SOURCE, "Your choice", answer)
+
+    assert code == 0, stderr[-3000:]
+    assert (project / "bom.py").read_bytes() == (_CLEAN if rewritten else _BOM_SOURCE)
+    assert (_WARNING in stderr) is rewritten
+    assert (_SIGNAL in stderr) is (answer is None)
+    if answer is None:
+        trace = json.loads((project / "flow-trace.json").read_text(encoding="utf-8"))
+        assert trace["status"] == "interrupted"
+    assert "No further fix is applied and `preflight_status` is not set to `BLOCKED`" in _policy_text()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX pseudo-terminal")
+@pytest.mark.parametrize("answer, code, stopped", [(None, 0, False), ("abort", 1, True)], ids=["sigint", "abort"])
+def test_cli_ctrl_c_at_the_gate_is_not_an_abort(folders: tuple, answer, code: int, stopped: bool) -> None:
+    """Only ``abort`` blocks the run; a real SIGINT ends it with exit code 0.
+
+    Args:
+        folders: Home and project folders.
+        answer: Line typed at the gate, or None for SIGINT.
+        code: Expected exit code.
+        stopped: Whether the run is expected to be blocked.
+    """
+    returned, stderr = _on_pty(folders, b"x = 1\x00\n", "continue/abort]", answer)
+
+    assert returned == code, stderr[-3000:]
+    assert (_STOPPED in stderr) is stopped
+    assert (_SIGNAL in stderr) is (answer is None)
+    assert "`abort` or end of input stops it" in _policy_text()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="needs a Windows console")
+@pytest.mark.parametrize("interrupt, typed", [(True, ""), (False, "skip")], ids=["ctrl-c-then-enter", "skip"])
+def test_console_ctrl_c_does_not_stop_the_prompt(folders: tuple, interrupt: bool, typed: str) -> None:
+    """On a Windows console Ctrl-C leaves the prompt open and the next answer counts.
+
+    Args:
+        folders: Home and project folders.
+        interrupt: Whether Ctrl-C is sent before the answer.
+        typed: Line typed at the prompt.
+    """
+    home, project = folders
+    argv, env = _cli(folders, _BOM_SOURCE)
+    log = home / "stderr.txt"
+    startup = subprocess.STARTUPINFO()
+    startup.dwFlags = subprocess.STARTF_USESHOWWINDOW
+    startup.wShowWindow = 0
+
+    def send(*keys: str) -> None:
+        """Send Ctrl-C or a typed line to the console of the child."""
+        subprocess.run(
+            [sys.executable, "-c", _KEYS_SCRIPT, str(child.pid), *keys],
+            env=env,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            timeout=30,
+            check=True,
+        )
+
+    child = subprocess.Popen(
+        [sys.executable, "-c", _CONSOLE_SCRIPT, str(log), *argv],
+        cwd=project,
+        env=env,
+        creationflags=subprocess.CREATE_NEW_CONSOLE,
+        startupinfo=startup,
+    )
+    try:
+        deadline = time.monotonic() + 90
+        while not (log.exists() and "Encoding check failed" in log.read_text(encoding="utf-8")):
+            assert child.poll() is None and time.monotonic() < deadline
+            time.sleep(0.5)
+        time.sleep(3)
+        if interrupt:
+            send("interrupt")
+            time.sleep(5)
+            assert child.poll() is None
+            assert (project / "bom.py").read_bytes() == _BOM_SOURCE
+        send("type", typed)
+        code = child.wait(timeout=90)
+    finally:
+        child.kill()
+    stderr = log.read_text(encoding="utf-8")
+
+    assert code == 0, stderr[-3000:]
+    assert (project / "bom.py").read_bytes() == (_CLEAN if interrupt else _BOM_SOURCE)
+    assert (_SIGNAL in stderr) is interrupt
+    assert "The answer typed next is still obeyed" in _policy_text()
 
 
 @pytest.mark.parametrize("blocked", [True, False], ids=["unusable", "usable"])

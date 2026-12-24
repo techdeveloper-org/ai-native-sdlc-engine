@@ -271,8 +271,12 @@ def ask_preflight_guard_fix(state: FlowState) -> dict:
     the escalation gate after it can still block the run in strict mode.
 
     Without a terminal "auto-fix" is selected without asking. At the prompt an
-    unrecognised answer, Ctrl-C, end of input or a read error also selects
-    "auto-fix", which rewrites files, and prints a warning to stderr.
+    unrecognised answer, end of input or a read error also selects "auto-fix",
+    which rewrites files, and prints a warning to stderr.
+
+    ``KeyboardInterrupt`` gets the same fallback, but only reaches this function
+    when the graph runs without the CLI's SIGINT handler. Through the CLI,
+    Ctrl-C is handled by that handler and is never an answer.
 
     Args:
         state: FlowState with failed checks
@@ -387,7 +391,7 @@ def ask_preflight_guard_fix(state: FlowState) -> dict:
     message += "\n\nOPTIONS:\n"
     message += "  1. auto-fix   -> Attempt repair + retry\n"
     message += "  2. skip       -> Continue anyway (NOT RECOMMENDED)\n"
-    message += "Any other answer, Ctrl-C or end of input selects auto-fix, which rewrites files.\n"
+    message += "Any other answer or end of input selects auto-fix, which rewrites files.\n"
 
     user_choice = "auto-fix"
     if sys.stdin.isatty() and sys.stdout.isatty():
