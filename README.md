@@ -3,7 +3,7 @@
 > **The Universal, Model-Agnostic Zero-Debt SDLC Automation Framework**
 > *Automate the entire software engineering lifecycle — from task planning to merged PR — with continuous technical debt auto-remediation across any AI model, IDE, terminal, or CI/CD pipeline.*
 
-**Version:** 2.7.3 | **Last Updated:** 2026-12-24
+**Version:** 2.7.4 | **Last Updated:** 2026-12-25
 
 [![Version](https://img.shields.io/badge/Version-2.1.1-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-green)](https://python.org)
@@ -183,12 +183,12 @@ The following sections explain the exact chronological execution order across ea
 
 #### Stage 0: Pre-Flight Guard & Environment Sanitization (Level 0, Steps 1–6)
 * **Chronological Position**: **First Step (T = 0)**. Executes immediately upon receiving any command or task prompt, before any context is hydrated or files are touched.
-* **Why this order?**: If file paths have Windows backslash issues, file encodings contain hidden BOM marks, or previous runs left dangling lockfiles, downstream AST parsers and Python/Java runtimes will crash silently. Sanitization must precede all processing.
+* **Why this order?**: A drive path with backslashes can silently change a string, a character Python cannot parse stops a `.py` file with a `SyntaxError`, and a previous run can leave a lockfile behind. These are worth knowing before anything else is processed.
 
 | Step # | Policy Specification | Execution Class | Enforced Rule & Invariant | Downstream Output / Handoff |
 |:---:|:---|:---:|:---|:---|
 | **1** | [`policies/windows-path-policy.md`](policies/windows-path-policy.md) | Transformative | Detects hardcoded Windows drive paths on every platform and reports them; rewrites comments only, never code, and keeps the drive letter. | Path findings and converted comments |
-| **2** | [`policies/encoding-validation-policy.md`](policies/encoding-validation-policy.md) | Blocking Gate | Validates strict UTF-8 without Byte Order Mark (BOM); rejects hidden `\xef\xbb\xbf` and smart quotes. | Validated UTF-8 files |
+| **2** | [`policies/encoding-validation-policy.md`](policies/encoding-validation-policy.md) | Warns by default; stops the run with `SDLC_STRICT_PREFLIGHT=1` or an interactive abort | Checks `.py` files for a UTF-8 BOM, null bytes and non-UTF-8 bytes; reports characters that stop a `.py` file compiling, when Python's error names them; strings and comments are left alone. | Findings; safe rewrites applied |
 | **3** | [`policies/unicode-fix-policy.md`](policies/unicode-fix-policy.md) | Transformative (console) / report-only (files) | Sets the console streams to UTF-8 and reports mixed line endings, control characters, bidi controls and lossy characters. Project files are not rewritten. | UTF-8 console, audit state keys |
 | **4** | [`policies/recovery-policy.md`](policies/recovery-policy.md) | Recovery Ladder | Scans for dangling `.lock` files or crashed runs from prior sessions; auto-recovers clean state. | Clean workspace & lock flags |
 | **5** | [`policies/user-preferences-policy.md`](policies/user-preferences-policy.md) | Transformative | Loads developer persona, language preferences (Hinglish/English), and output formatting styles. | User preference profile |
@@ -472,7 +472,7 @@ The engine operates under **47 autonomous governance policies** housed in [`poli
 |---|---|---|
 | [`policies/security-and-secrets-policy.md`](policies/security-and-secrets-policy.md) | Enforces zero-tolerance credential hygiene (TruffleHog/Gitleaks regex, Shannon entropy $H(X) \ge 4.5$, Bayesian score $\ge 0.85$, CVSS $\ge 7.0$ CVE blocker). | Pre-commit gate detects a hardcoded Stripe live key or high-risk CVE in `pom.xml`, blocks git staging, and demands environment variables. |
 | [`policies/anti-hallucination-enforcement.md`](policies/anti-hallucination-enforcement.md) | Enforces strict grounding and verification against hallucinated packages, APIs, and paths. | If an LLM attempts to import `org.company.auth.SuperSecurity`, the AST grounding gate blocks execution and requires a package declared in `pom.xml` / `requirements.txt`. |
-| [`policies/encoding-validation-policy.md`](policies/encoding-validation-policy.md) | Validates source files against invisible non-ASCII bytes and UTF-8 BOM corruptions. | Prevents hidden byte-order marks (`\xef\xbb\xbf`) or Windows smart quotes (`“`, `”`) from breaking Java compilers or Python AST parsers. |
+| [`policies/encoding-validation-policy.md`](policies/encoding-validation-policy.md) | Checks Python `.py` files only: UTF-8 BOM, null bytes, non-UTF-8 bytes and characters that stop a file compiling. | Reports characters that stop a `.py` file compiling, when Python's error names them; strings and comments are left alone. A closing smart quote that leaves a string unterminated gets a warning with file and line. |
 | [`policies/windows-path-policy.md`](policies/windows-path-policy.md) | Detects and reports hardcoded Windows drive paths on every platform. | Reports `r"C:\Users\app\main.py"` in code for a manual fix; rewrites the same path in a comment to `C:/Users/app/main.py`. Code is never changed automatically and drive letters are not stripped. |
 | [`policies/context-reading-policy.md`](policies/context-reading-policy.md) | Mandatory pre-flight mandate requiring the agent to read `README.md`, `SRS.md`, and `CLAUDE.md` before coding. | Prevents an agent from rewriting a working authentication module simply because it didn't read the existing architecture spec first. |
 | [`policies/recovery-policy.md`](policies/recovery-policy.md) | Emergency Level -1 recovery ladder that executes when environment or pre-flight checks fail. | If a corrupted temporary cache or broken lockfile is detected during startup, auto-recovers the workspace to a clean state before restarting the pipeline. |

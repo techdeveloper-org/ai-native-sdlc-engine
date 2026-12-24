@@ -5,7 +5,7 @@ Windows-safe: ASCII only, no Unicode characters.
 
 Contains:
 - node_unicode_fix: Ensure UTF-8 output encoding on Windows
-- node_encoding_validation: ASCII-only Python files on Windows (cp1252 safe)
+- node_encoding_validation: strict UTF-8 and compile check of the project's .py files
 - node_windows_path_check: Forward slashes, no drive letters in paths
 """
 
@@ -150,12 +150,13 @@ def node_unicode_fix(state: FlowState) -> dict:
 
 
 def node_encoding_validation(state: FlowState) -> dict:
-    """Validate file encoding standards and token cleanliness across project files.
+    """Check the project's .py files for encoding defects.
 
-    Enforces strict UTF-8 decoding, absence of Byte Order Marks (BOM), zero binary
-    null bytes, and cleanliness of executable syntax tokens per the Elevated v2.1.0
-    Encoding Validation & Strict UTF-8 Integrity Policy. Protects string literals
-    and docstrings with absolute immunity.
+    Applies version 3.0.0 of the Encoding Validation & Strict UTF-8 Integrity
+    Policy: UTF-8 decoding, no Byte Order Mark, no null bytes and no character
+    that stops a file compiling. Strings and comments are left alone. A
+    typographic quote on a line with an unterminated string is listed in
+    ``encoding_warnings`` and never fails the check.
 
     Args:
         state: FlowState containing session and project context.
@@ -178,6 +179,7 @@ def node_encoding_validation(state: FlowState) -> dict:
             updates["encoding_non_utf8_files"] = []
             updates["encoding_disruptive_files"] = []
             updates["encoding_nonascii_files"] = []
+            updates["encoding_warnings"] = []
             write_level_log(state, "level-minus1", "encoding-validation", "SKIP", time.time() - _step_start, updates)
             return updates
 
@@ -186,6 +188,7 @@ def node_encoding_validation(state: FlowState) -> dict:
         updates["encoding_check"] = scan_result.encoding_check
         updates["encoding_check_error"] = scan_result.encoding_check_error
         updates["encoding_manual_only"] = scan_result.manual_only
+        updates["encoding_warnings"] = scan_result.quote_warnings
         updates["encoding_bom_files"] = scan_result.bom_files
         updates["encoding_non_utf8_files"] = scan_result.non_utf8_files
         updates["encoding_disruptive_files"] = scan_result.disruptive_files
@@ -223,6 +226,7 @@ def node_encoding_validation(state: FlowState) -> dict:
         updates["encoding_non_utf8_files"] = []
         updates["encoding_disruptive_files"] = []
         updates["encoding_nonascii_files"] = []
+        updates["encoding_warnings"] = []
         logger and logger.log_error(
             "Level 0 (Pre-Flight Sanity Guard)",
             str(e),

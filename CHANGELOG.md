@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.4] - 2026-12-25
+
+### Fixed
+- A typographic quote that only closes a straight-quoted string no longer passes Level 0 silently: the file and line are warned about and returned by `check_project`. The file is not rewritten and the check does not fail (#381).
+- The README and the encoding policy now say what the check does: `.py` files only, warning by default, and `encoding_check` set by the encoding node (#381).
+- Corrected stale docstrings and a comment on the Level 0 node order (#381).
+
+---
+
 ## [2.7.3] - 2026-12-24
 
 ### Changed

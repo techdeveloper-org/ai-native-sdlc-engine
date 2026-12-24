@@ -595,7 +595,7 @@ def create_flow_graph(hook_mode: bool = False):
     graph.add_node("preflight_guard_windows", node_windows_path_check)
     graph.add_node("preflight_guard_merge", preflight_guard_merge_node)
 
-    # Sequential: START -> unicode -> encoding -> windows -> merge
+    # Sequential: START -> windows -> encoding -> unicode -> merge
     graph.add_edge(START, "preflight_guard_windows")
     graph.add_edge("preflight_guard_windows", "preflight_guard_encoding")
     graph.add_edge("preflight_guard_encoding", "preflight_guard_unicode")

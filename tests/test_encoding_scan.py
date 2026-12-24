@@ -6,6 +6,7 @@ code cleanliness, string/docstring immunity guarantees, and preflight node integ
 
 from pathlib import Path
 
+import pytest
 
 from sdlc_engine.routing.flow_state import FlowState
 from sdlc_engine.routing.step_keys import StepKeys
@@ -320,3 +321,36 @@ class TestNodeIntegration:
         assert updates[StepKeys.PREFLIGHT_STATUS] == "OK"
         assert updates[StepKeys.AUTO_FIX_COMPLETE] is True
         assert updates[StepKeys.PREFLIGHT_GUARD_ERRORS] == []
+
+
+class TestTypographicQuoteWarning:
+    """A closing typographic quote is warned about, never counted as a violation."""
+
+    @pytest.mark.parametrize(
+        "source, warned",
+        [
+            ('x = "a\u201d\n', True),
+            ("x = 'a\u2019\n", True),
+            ('x = """a\u201d\n', True),
+            ('x = "a\n', False),
+            ('x = "a\u201d"\n', False),
+            ('x = \u201ca"\n', False),
+        ],
+    )
+    def test_warning_only_for_unterminated_string_with_quote(
+        self, tmp_path: Path, source: str, warned: bool
+    ) -> None:
+        """Warn when the reported line holds a typographic quote, and only then.
+
+        Args:
+            tmp_path: Temporary directory.
+            source: File content.
+            warned: Whether a warning is expected.
+        """
+        (tmp_path / "app.py").write_bytes(source.encode("utf-8"))
+        result = scan_project_encodings(tmp_path)
+        assert bool(result.quote_warnings) is warned
+        if warned:
+            assert result.encoding_check is True
+            assert result.quote_warnings[0].endswith("app.py:1")
+

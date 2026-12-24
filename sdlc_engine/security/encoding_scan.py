@@ -39,6 +39,10 @@ MAX_SPACE_REPAIRS = 200
 
 _CODEPOINT_IN_MESSAGE = re.compile(r"U\+([0-9A-F]{4,6})")
 
+_UNTERMINATED_STRING = re.compile(r"unterminated .*string")
+
+_TYPOGRAPHIC_QUOTES = frozenset("\u2018\u2019\u201c\u201d")
+
 # The vendor prune list and the project file walk are owned by scan_utils. This
 # module previously carried its own copy; a pruning fix applied to one side never
 # reached the other. The private names are kept as aliases because tests and the
@@ -96,6 +100,8 @@ class EncodingScanResult:
         encoding_check_error: Concise error summary reporting up to first 3 files
             per category.
         manual_only: True when the check failed and no file has a safe rewrite.
+        quote_warnings: "path:line" notes on typographic quotes that may have left
+            a string unterminated. They never fail the check.
     """
 
     encoding_check: bool = True
@@ -106,6 +112,7 @@ class EncodingScanResult:
     disruptive_files: List[str] = field(default_factory=list)
     encoding_check_error: Optional[str] = None
     manual_only: bool = False
+    quote_warnings: List[str] = field(default_factory=list)
 
     @property
     def is_valid(self) -> bool:
@@ -235,6 +242,35 @@ def blocking_character(source: str) -> Optional[Tuple[int, int, str]]:
         match = _CODEPOINT_IN_MESSAGE.search(exc.msg or "")
         if match and exc.lineno:
             return exc.lineno, max((exc.offset or 1) - 1, 0), chr(int(match.group(1), 16))
+    except (ValueError, RecursionError, MemoryError):
+        return None
+    return None
+
+
+def typographic_quote_line(source: str) -> Optional[int]:
+    """Find an unterminated string on a line that holds a typographic quote.
+
+    A typographic quote closing a straight-quoted string gives an error that names
+    no character, so ``blocking_character`` cannot see it. The quote is only a
+    likely cause, which is why this is a warning and never a violation.
+
+    Args:
+        source: Decoded Python source.
+
+    Returns:
+        Optional[int]: 1-indexed line Python reports, or None.
+    """
+    if source.isascii():
+        return None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            compile(source, "<preflight>", "exec", dont_inherit=True)
+    except SyntaxError as exc:
+        lines = re.split(r"\r\n|\r|\n", source)
+        if not _UNTERMINATED_STRING.match(exc.msg or "") or not 0 < (exc.lineno or 0) <= len(lines):
+            return None
+        return exc.lineno if _TYPOGRAPHIC_QUOTES.intersection(lines[exc.lineno - 1]) else None
     except (ValueError, RecursionError, MemoryError):
         return None
     return None
@@ -409,6 +445,7 @@ def scan_file(file_path: Path, project_root: Optional[Path] = None) -> EncodingS
     bom_files: List[str] = []
     non_utf8_files: List[str] = []
     disruptive_files: List[str] = []
+    quote_warnings: List[str] = []
 
     try:
         content_bytes = file_path.read_bytes()
@@ -477,6 +514,11 @@ def scan_file(file_path: Path, project_root: Optional[Path] = None) -> EncodingS
         if token_violations:
             violations.extend(token_violations)
             disruptive_files.append(rel_path)
+        else:
+            source = _decode_plain_utf8(data_to_tokenize)
+            line = None if source is None else typographic_quote_line(source)
+            if line:
+                quote_warnings.append(f"Typographic quote on a line with an unterminated string: {rel_path}:{line}")
 
     encoding_check = len(violations) == 0
     error_summary = None
@@ -493,6 +535,7 @@ def scan_file(file_path: Path, project_root: Optional[Path] = None) -> EncodingS
         disruptive_files=disruptive_files,
         encoding_check_error=error_summary,
         manual_only=not encoding_check and safe_rewrite(content_bytes) is None,
+        quote_warnings=quote_warnings,
     )
 
 
@@ -532,6 +575,7 @@ def scan_project_encodings(project_root: Path, cap: int = ENCODING_SCAN_CAP) -> 
     bom_files: List[str] = []
     non_utf8_files: List[str] = []
     disruptive_files: List[str] = []
+    quote_warnings: List[str] = []
     scanned_count = 0
     truncated = False
     fixable = False
@@ -545,6 +589,10 @@ def scan_project_encodings(project_root: Path, cap: int = ENCODING_SCAN_CAP) -> 
         if res.violations and is_advisory_file(py_file.relative_to(project_root).as_posix()):
             _logger.warning("Test file left as is: %s", res.encoding_check_error)
             continue
+        for note in res.quote_warnings:
+            _logger.warning("%s (warning only)", note)
+            if not is_advisory_file(py_file.relative_to(project_root).as_posix()):
+                quote_warnings.append(note)
         fixable = fixable or (not res.encoding_check and not res.manual_only)
         if res.violations:
             all_violations.extend(res.violations)
@@ -588,4 +636,5 @@ def scan_project_encodings(project_root: Path, cap: int = ENCODING_SCAN_CAP) -> 
         disruptive_files=disruptive_files,
         encoding_check_error=encoding_check_error,
         manual_only=not encoding_check and not fixable,
+        quote_warnings=quote_warnings,
     )
