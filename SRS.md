@@ -1,7 +1,7 @@
 # System Requirements Analysis
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.7.4
+**Version:** 2.7.5
 **Date:** 2026-12-25
 **Author:** AI-Native SDLC Engine Team
 
@@ -532,6 +532,7 @@ wherever fan-in is consumed as a risk signal.
 - Source: GitHub Issue #352
 - Added: 2026-12-23
 - Acceptance: `tests/test_preflight_path_containment.py`, `tests/test_console_bootstrap.py`, `tests/test_unicode_policy_v21.py` pass.
+- **AC-352 (Updated 2026-12-25):** each non-empty text-audit category SHALL print one stderr warning with a count and up to 5 paths without changing `unicode_check`; a project over the 500-file cap SHALL warn that the audit was truncated; a piped prompt SHALL be read as UTF-8. This replaces the FR-352 wording "through one implementation": the engine and its scripts SHALL configure console streams through `sdlc_engine/console_bootstrap.py`, while `hooks/stop_notifier/helpers.py`, `hooks/policy_tracking_helper.py` and `sdlc_engine/mcp/push_gate/server.py` keep their own setup. `tests/e2e/test_unicode_policy.py` passes.
 
 **FR-358:** The system SHALL convert a Windows drive path literal completely and verifiably, or leave it unchanged and report it with file, line and reason.
 - Priority: High
@@ -1206,7 +1207,7 @@ User Prompt
 
 ---
 
-**Last Updated:** 2026-12-24
+**Last Updated:** 2026-12-25
 **Next Review:** 2026-06-21
 
 ---
@@ -1218,3 +1219,4 @@ User Prompt
 | 2026-12-24 | 2.7.2 | Read-only plan run and truthful step status (#379) | AC (Updated 2026-12-24): a `plan` run SHALL create no issue, ticket, branch or commit and SHALL write nothing into the project, with or without --dry-run; a failed issue or branch creation SHALL be reported as ERROR with its reason. tests/e2e/test_plan_is_read_only.py passes. | Done |
 | 2026-12-24 | 2.7.3 | Faster sdlc-tools server start (#377) | AC-373 (Updated 2026-12-24): starting the sdlc MCP server and calling its tools SHALL NOT load the pipeline, the LLM client, langgraph or anthropic; every compatibility alias SHALL still import, and the dry-run guard SHALL hold whichever module is imported first. No start time is promised: a first start downloads the dependencies. tests/test_lazy_package_imports.py, tests/e2e/test_mcp_lazy_startup.py and tests/e2e/test_import_order_keeps_dry_run.py pass. | Done |
 | 2026-12-25 | 2.7.4 | Encoding policy matches behaviour (#381) | AC-363 (Updated 2026-12-25): the encoding check SHALL cover `.py` files only; a typographic quote on the line Python reports for an unterminated string SHALL warn with file and line, SHALL NOT fail the check and SHALL NOT be rewritten. tests/e2e/test_encoding_policy.py passes. | Done |
+| 2026-12-25 | 2.7.5 | Unicode policy matches behaviour (#383) | AC-352 (Updated 2026-12-25): audit findings warn on stderr, piped prompts are read as UTF-8, and the policy lists its exceptions. | Done |

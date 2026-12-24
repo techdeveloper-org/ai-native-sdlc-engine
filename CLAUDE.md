@@ -1,9 +1,9 @@
 # AI-Native SDLC Engine - Project Context
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.7.4
+**Version:** 2.7.5
 **Type:** LangGraph Orchestration Pipeline with Call Graph Intelligence + Template Fast-Path
-**Last Updated:** 2026-12-24
+**Last Updated:** 2026-12-25
 
 ---
 
@@ -20,8 +20,8 @@ AI-Native SDLC Engine is a 3-level LangGraph-based orchestration pipeline for au
 | **Status** | Active Development |
 | **Primary Location** | sdlc_engine/ |
 | **MCP Servers** | 13 servers -- all in separate repos under [techdeveloper-org](https://github.com/orgs/techdeveloper-org/repositories); 1 in-engine copy in sdlc_engine/mcp/ |
-| **Total Python Files** | ~282 (sdlc_engine/); 531 repo-wide |
-| **Test Files** | 129 (115 unit, 5 integration, 8 e2e, 1 load) |
+| **Total Python Files** | ~282 (sdlc_engine/); 532 repo-wide |
+| **Test Files** | 130 (115 unit, 5 integration, 9 e2e, 1 load) |
 | **Call Graph** | 578 classes, 3,985 methods, 4 languages (Python/Java/TS/Kotlin) |
 
 ---
@@ -160,7 +160,7 @@ Level 2: SDLC Execution Core (9 active steps: Steps 0-8)
 |   +-- github_operations/  github_pr_workflow/  helpers/   # GitHub + PR workflow helpers
 +-- policies/03-execution-system/failure-prevention/  # failure-kb.json only (read by hooks/pre_tool_enforcer/policies/failure_kb.py); the historical 00-auto-fix/01-sync/02-standards/testing subtrees do not exist on disk -- standards live only in ~/.claude/rules/ (no repo copy, #320)
 +-- k8s/                              # Kubernetes manifests (deployment, service, hpa, configmap, secret)
-+-- tests/                            # 129 test files (115 unit, 5 integration, 8 e2e, 1 load)
++-- tests/                            # 130 test files (115 unit, 5 integration, 9 e2e, 1 load)
 +-- docs/                             # ALL documentation, segregated by kind -- see docs/README.md for the index
 |   +-- policies/ (46)                # pipeline policy documentation. NOT a mirror of ~/.claude/policies/ -- see the note below
 |   +-- architecture/ (17)            # ADRs, pipeline/level design, flow diagrams, orchestration prompt
@@ -205,7 +205,7 @@ unversioned: if that machine is lost, so are they.
 | SonarQube Package | sdlc_engine/sonarqube/ | Facade: api_client, lightweight, aggregator, auto_fixer |
 | Integrations Package | sdlc_engine/integrations/ | Abstract Factory + Lifecycle: GitHub/Jira/Figma/Jenkins |
 | Level 0 | sdlc_engine/security/ | Pre-Flight Sanity Guard -- auto-fix enforcement (canonical) |
-| Console Bootstrap | sdlc_engine/console_bootstrap.py | The only UTF-8 stream setup; imports nothing from the engine [v2.2.0] |
+| Console Bootstrap | sdlc_engine/console_bootstrap.py | Shared UTF-8 stream setup; the two hook modules and push_gate/server.py keep their own; imports nothing from the engine [v2.2.0] |
 | Level 1 | sdlc_engine/context/ | Session & Context Synchronization (canonical). Outputs: `complexity_score` [1-10] (simple heuristic), `combined_complexity_score` [1-25] (simple x 0.3 + graph x 0.7 after linear scaling). **Note: `combined_complexity_score` is on a 1-25 scale -- do NOT treat it as 1-10.** |
 | Standards (non-numbered) | ~/.claude/rules/ (the only copy; no repo docs/standards/) + sdlc_engine/standards/ (selector + library_adapter) | Standards policies (.md files, no pipeline nodes) -- always-on, loaded from disk; retired from the level count since it has never had pipeline nodes |
 | Level 2 | sdlc_engine/pipeline/subgraph.py | SDLC Execution Core -- 9-step active execution (Steps 0-8) -- ACTIVE (nodes in sdlc_engine/nodes/) |
@@ -492,7 +492,7 @@ See environment variables in `.env.example`:
 
 ---
 
-**Last Updated:** 2026-12-24
+**Last Updated:** 2026-12-25
 
 
 <!-- execution-insight- -->

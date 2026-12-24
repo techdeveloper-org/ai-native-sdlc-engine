@@ -15,13 +15,6 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-# Fix encoding for Windows console
-if sys.platform == "win32":
-    import codecs
-
-    sys.stdout = codecs.getwriter("utf-8")(sys.stdout.buffer, "strict")
-    sys.stderr = codecs.getwriter("utf-8")(sys.stderr.buffer, "strict")
-
 
 class TaskAutoAnalyzer:
     """
@@ -386,6 +379,10 @@ class TaskAutoAnalyzer:
 
 def main():
     """CLI usage - outputs JSON for LangGraph"""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+    from sdlc_engine.console_bootstrap import ensure_utf8_console
+
+    ensure_utf8_console()
     # Import shared LLM call helper (claude_cli / anthropic)
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
