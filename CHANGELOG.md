@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A prompt piped to the pipeline CLI is read as UTF-8, so non-ASCII text is no longer mis-decoded on Windows (#383).
 - `ensure_utf8_console` no longer raises on a stream error, and no longer closes the buffer of a stream it cannot replace (#383).
 - The Unicode policy now lists the hook and push-gate exceptions, says the audit runs only in the pipeline, that auto-fix is selected without a terminal, and that zero-width characters and Level 0 step logs are not recorded (#383).
+- `task_auto_analyzer.py` now configures its console through `ensure_utf8_console` when run, instead of replacing the streams with strict writers on import (Windows) (#383).
 
 ---
 

@@ -8,6 +8,7 @@ passed on. Non-ASCII characters are assembled at run time.
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,6 +25,11 @@ _FLOW = _ROOT / "scripts" / "3-level-flow.py"
 _POLICY = "policies/unicode-fix-policy.md"
 _PASSED_ON = ("SYSTEMROOT", "TEMP", "TMP")
 _CANDRABINDU, _BIDI, _ZWSP, _LOSSY = chr(0x0901), chr(0x202E), chr(0x200B), chr(0xFFFD)
+_ANALYZER = _ROOT / "sdlc_engine" / "nodes" / "architecture" / "01-task-breakdown" / "task_auto_analyzer.py"
+_OWN_SETUP = re.compile(
+    r"reconfigure\(\s*encoding|TextIOWrapper\(\s*sys\.|codecs\.(getwriter|getreader|StreamWriter|StreamReaderWriter)"
+    r"|sys\.std(in|out|err)\s*=[^=]"
+)
 _PREFIX = "[LEVEL 0] "
 _WARNED = "(warning only)"
 _GRAPH_SCRIPT = """
@@ -56,6 +62,18 @@ sys.stdin = Broken(sys.stdin.buffer, encoding="cp1252")
 sys.argv = sys.argv[1:]
 sys.path.insert(0, os.path.dirname(sys.argv[0]))
 runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+_STREAMS_SCRIPT = """
+import runpy, sys
+
+try:
+    runpy.run_path(sys.argv.pop(1), run_name=sys.argv.pop(1))
+except SystemExit:
+    pass
+for stream in (sys.stdout, sys.stderr):
+    sys.__stderr__.write("STREAM %s %s\\n" % (stream.encoding, stream.errors))
 """
 
 
@@ -303,13 +321,39 @@ def test_the_plugin_server_runs_no_text_audit_and_the_documents_say_so(folders: 
         assert "only in the pipeline" in " ".join((_ROOT / readme).read_text(encoding="utf-8").split())
 
 
+@pytest.mark.parametrize(
+    "run_name, expected",
+    [
+        ("__main__", ["STREAM utf-8 backslashreplace", "STREAM utf-8 backslashreplace"]),
+        ("imported", ["STREAM cp1252 strict", "STREAM cp1252 backslashreplace"]),
+    ],
+)
+def test_the_task_analyzer_uses_the_shared_bootstrap_only_when_run(
+    folders: tuple, run_name: str, expected: list
+) -> None:
+    """Running the script configures the streams as the policy says; importing it leaves them alone.
+
+    Args:
+        folders: Home, library and project folders.
+        run_name: Module name the file is executed under.
+        expected: Stream state afterwards, stdout then stderr.
+    """
+    home, _, _ = folders
+    env = _env(home)
+    env.update(PYTHONUTF8="0", PYTHONIOENCODING="cp1252")
+    argv = [sys.executable, "-c", _STREAMS_SCRIPT, str(_ANALYZER), run_name]
+    done = subprocess.run(argv, cwd=home, env=env, capture_output=True, timeout=150, stdin=subprocess.DEVNULL)
+    stderr = done.stderr.decode("utf-8", errors="replace")
+
+    assert [line for line in stderr.splitlines() if line.startswith("STREAM ")] == expected, stderr[-4000:]
+
+
 def test_every_own_stream_setup_is_listed_as_an_exception() -> None:
     """Each module that sets up its own streams is named in the policy."""
-    markers = ("reconfigure(encoding=", "TextIOWrapper(sys.")
     found = set()
     for folder in ("sdlc_engine", "hooks", "scripts"):
         for path in (_ROOT / folder).rglob("*.py"):
-            if any(marker in path.read_text(encoding="utf-8", errors="replace") for marker in markers):
+            if _OWN_SETUP.search(path.read_text(encoding="utf-8", errors="replace")):
                 found.add(path.relative_to(_ROOT).as_posix())
     found.discard("sdlc_engine/console_bootstrap.py")
 

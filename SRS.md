@@ -532,7 +532,7 @@ wherever fan-in is consumed as a risk signal.
 - Source: GitHub Issue #352
 - Added: 2026-12-23
 - Acceptance: `tests/test_preflight_path_containment.py`, `tests/test_console_bootstrap.py`, `tests/test_unicode_policy_v21.py` pass.
-- **AC-352 (Updated 2026-12-25):** each non-empty text-audit category SHALL print one stderr warning with a count and up to 5 paths without changing `unicode_check`; a project over the 500-file cap SHALL warn that the audit was truncated; a piped prompt SHALL be read as UTF-8. `tests/e2e/test_unicode_policy.py` passes.
+- **AC-352 (Updated 2026-12-25):** each non-empty text-audit category SHALL print one stderr warning with a count and up to 5 paths without changing `unicode_check`; a project over the 500-file cap SHALL warn that the audit was truncated; a piped prompt SHALL be read as UTF-8. This replaces the FR-352 wording "through one implementation": the engine and its scripts SHALL configure console streams through `sdlc_engine/console_bootstrap.py`, while `hooks/stop_notifier/helpers.py`, `hooks/policy_tracking_helper.py` and `sdlc_engine/mcp/push_gate/server.py` keep their own setup. `tests/e2e/test_unicode_policy.py` passes.
 
 **FR-358:** The system SHALL convert a Windows drive path literal completely and verifiably, or leave it unchanged and report it with file, line and reason.
 - Priority: High

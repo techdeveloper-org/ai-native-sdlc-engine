@@ -1,10 +1,9 @@
 """Process-wide UTF-8 console bootstrap.
 
-Single implementation of the standard-stream reconfiguration that the Level 0
-pre-flight guard and every entry point previously performed independently. Seven
-copies existed across the codebase with three different failure policies; this
-module replaced them in the engine and its scripts. The hooks and the push-gate
-MCP server keep their own setup.
+Shared implementation of the standard-stream reconfiguration used by the Level 0
+pre-flight guard and by the engine modules and scripts that configure their
+console. Three modules keep their own setup: ``hooks/stop_notifier/helpers.py``,
+``hooks/policy_tracking_helper.py`` and ``sdlc_engine/mcp/push_gate/server.py``.
 
 The module sits at package top level on purpose. Importing
 ``sdlc_engine.security`` pulls the encoding scanner and the LLM pattern

@@ -205,7 +205,7 @@ unversioned: if that machine is lost, so are they.
 | SonarQube Package | sdlc_engine/sonarqube/ | Facade: api_client, lightweight, aggregator, auto_fixer |
 | Integrations Package | sdlc_engine/integrations/ | Abstract Factory + Lifecycle: GitHub/Jira/Figma/Jenkins |
 | Level 0 | sdlc_engine/security/ | Pre-Flight Sanity Guard -- auto-fix enforcement (canonical) |
-| Console Bootstrap | sdlc_engine/console_bootstrap.py | The only UTF-8 stream setup; imports nothing from the engine [v2.2.0] |
+| Console Bootstrap | sdlc_engine/console_bootstrap.py | Shared UTF-8 stream setup; the two hook modules and push_gate/server.py keep their own; imports nothing from the engine [v2.2.0] |
 | Level 1 | sdlc_engine/context/ | Session & Context Synchronization (canonical). Outputs: `complexity_score` [1-10] (simple heuristic), `combined_complexity_score` [1-25] (simple x 0.3 + graph x 0.7 after linear scaling). **Note: `combined_complexity_score` is on a 1-25 scale -- do NOT treat it as 1-10.** |
 | Standards (non-numbered) | ~/.claude/rules/ (the only copy; no repo docs/standards/) + sdlc_engine/standards/ (selector + library_adapter) | Standards policies (.md files, no pipeline nodes) -- always-on, loaded from disk; retired from the level count since it has never had pipeline nodes |
 | Level 2 | sdlc_engine/pipeline/subgraph.py | SDLC Execution Core -- 9-step active execution (Steps 0-8) -- ACTIVE (nodes in sdlc_engine/nodes/) |
