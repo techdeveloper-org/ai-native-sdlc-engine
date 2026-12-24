@@ -3,8 +3,8 @@
 Detection and fixing share this module so they cannot disagree. Only comments
 are rewritten. A path in a code string is reported and never changed, because no
 static analysis can prove that a program does not depend on its characters. A
-drive path written with forward slashes is only worth a warning, and so is a
-single name after an eaten escape, which looks the same as ordinary text.
+drive path written with forward slashes is only worth a warning, and so is an
+eaten escape after a rarely used drive letter, which looks like ordinary text.
 
 Drive paths are never spelled out literally in this module, because the module
 is scanned by its own rule.
@@ -27,7 +27,8 @@ _BARE_DRIVE_ROOT = re.compile(r"""(?<![A-Za-z0-9_\\?/])[A-Z]:\\+(?=["'])""")
 _SEPARATORS = re.compile(r"\\+")
 _REGEX_SYNTAX = re.compile(r"\\(?:[.^$*+?()\[\]{}|]|[AZ]$|[dDsSwWbB](?:[+*{?$]|\\[dDsSwWbB]))")
 _PROSE_PUNCTUATION = re.compile(r"""[,;:'"=]""")
-_ESCAPE_LETTERS = frozenset("ntr0bfv")
+_LONE_ESCAPE = re.compile(r"[ntr0bfv](?![\w.-])")
+_NOT_BEFORE_SEPARATOR = tuple(",;'\"=([{")
 _SPACED_FOLDERS = frozenset(
     {
         "program files",
@@ -40,10 +41,8 @@ _SPACED_FOLDERS = frozenset(
 )
 _SECOND_ITEM = re.compile(r"\s\\")
 _EATEN = r"\x07\t\n\r\x08\x0b\x0c"
-_SECOND_SEGMENT = rf"(?:\\|[{_EATEN}][^{_EATEN}]*\.[A-Za-z]\w{{0,4}}\Z)"
-_AMBIGUOUS_START = rf"[A-Za-z]:[{_EATEN}](?=[^\s\\])"
-_EATEN_ESCAPE = re.compile(rf"^(?:[CcDdEeGg]:[{_EATEN}](?=\S)|{_AMBIGUOUS_START}(?=[\s\S]*{_SECOND_SEGMENT}))")
-_MAYBE_EATEN = re.compile("^" + _AMBIGUOUS_START)
+_EATEN_ESCAPE = re.compile(rf"^[CcDdEeGg]:[{_EATEN}](?=\S)")
+_MAYBE_EATEN = re.compile(rf"^[A-Za-z]:[{_EATEN}](?=[^\s\\])")
 _SLASH_DRIVE = re.compile(r"""(?<![A-Za-z0-9_\\?/%])(?:[A-Za-z]:/(?=[\w.$~%{])|[A-Z]:/(?![^\s"']))""")
 _DOUBLED_REGEX = re.compile(r"\\[dDsSwWbBAZ]|[$^]")
 _MARKER = re.compile(r"(?<![\w-])" + ALLOW_MARKER + r"(?![\w-])")
@@ -109,9 +108,11 @@ def _first_path(value: str) -> Optional[re.Match]:
 def _runs_into_prose(tail: str) -> bool:
     """Report whether a comment path may be followed by text holding backslashes.
 
-    Where a path ends inside a sentence cannot be decided in general, so a
-    directory between two backslashes may hold a space only when it is a
-    well-known Windows folder name.
+    Where a path ends inside a sentence cannot be decided in general, so these
+    signs stop the conversion: a directory holding a space outside a well-known
+    Windows folder name, a backslash directly after a quote, comma, semicolon,
+    equals sign or opening bracket, and a one-letter escape after a punctuated
+    name.
 
     Args:
         tail: Comment text from the drive letter to the end.
@@ -120,9 +121,15 @@ def _runs_into_prose(tail: str) -> bool:
         bool: True when converting every backslash could change other text.
     """
     segments = _SEPARATORS.split(tail)
-    if len(segments) > 2 and segments[-1] in _ESCAPE_LETTERS and _PROSE_PUNCTUATION.search(segments[-2]):
+    if any(
+        _PROSE_PUNCTUATION.search(before) and _LONE_ESCAPE.match(after)
+        for before, after in zip(segments[1:], segments[2:])
+    ):
         return True
-    return any(len(segment.split()) > 1 and segment.lower() not in _SPACED_FOLDERS for segment in segments[1:-1])
+    return any(
+        segment.endswith(_NOT_BEFORE_SEPARATOR) or (len(segment.split()) > 1 and segment.lower() not in _SPACED_FOLDERS)
+        for segment in segments[1:-1]
+    )
 
 
 def classify_value(value: str) -> Tuple[str, str]:
@@ -346,8 +353,8 @@ def forward_slash_lines(source: str) -> List[int]:
 def ambiguous_escape_lines(source: str) -> List[int]:
     """Find the literals that may be a path with a backslash eaten by an escape.
 
-    For a drive letter other than C, D, E and G, a single name after the eaten
-    escape reads the same as a label followed by a newline or a tab, so it is a
+    For a drive letter other than C, D, E and G, the value reads the same as a
+    label followed by a newline or a tab, whatever comes later, so it is a
     warning and never fails the check. Docstrings and ``path-ok`` lines are
     ignored, as are files that do not parse.
 

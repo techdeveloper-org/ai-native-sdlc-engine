@@ -36,13 +36,12 @@ A candidate is a drive letter, colon and backslash not preceded by a letter, dig
 
 A non-raw literal whose backslash became a control character (`\t`, `\n`, `\b`, ...) is judged when the value **starts** with a drive letter and colon followed by it:
 - `C`, `D`, `E` and `G`: reported before any non-space character.
-- Every other letter: reported only when the value shows a second path segment, which is another backslash that survived, or a later eaten escape in a value that ends in a file extension (`"H:\new folder\report.csv"`).
-- Every other letter with a single name (`"F:\new"`, `"H:\temp\new"`): this cannot be told from ordinary text such as `"y:\nyes"` or `"q:\tvalue"`, so it is only a **warning** and never fails the check.
+- Every other letter: only a **warning**, whatever follows, and it never fails the check. `"F:\new"` or `"H:\new folder\report.csv"` cannot be told reliably from ordinary text such as `"y:\nyes"` or `"Q:\nOpen it\nSee README.md"`.
 
 A space or another backslash directly after the eaten escape is neither reported nor warned about for those other letters.
 
 ### 2.4 Warnings
-A drive letter followed by `:/` in a string or comment, and the single-name case of section 2.3, are warnings with file and line. They are logged and listed in `windows_path_warnings`, which the MCP tool `check_project` returns as `warnings` even when the check passes. They never fail the check and are never rewritten. URLs such as `file:///C:/...`, docstrings and `path-ok` lines are not warned about.
+A drive letter followed by `:/` in a string or comment, and the eaten escapes of section 2.3 on other drive letters, are warnings with file and line. They are logged and listed in `windows_path_warnings`, which the MCP tool `check_project` returns as `warnings` even when the check passes. They never fail the check and are never rewritten. URLs such as `file:///C:/...`, docstrings and `path-ok` lines are not warned about.
 
 ### 2.5 Exemptions
 - A `path-ok` comment on any line of the literal.
@@ -55,10 +54,18 @@ A drive letter followed by `:/` in a string or comment, and the single-name case
 **Invariant:** the auto-fix never changes a code string. Only comments are rewritten, and the syntax tree must be identical afterwards.
 
 ### 3.1 Converted
-Comments in which every backslash from the drive letter onwards is a path separator. Only those backslashes become `/`; the words before and after the path are kept, so `# see C:\tmp for details` becomes `# see C:/tmp for details`.
+Comments that start a drive path and show none of the signs of section 3.2. Only the backslashes from the drive letter onwards become `/`; the words before and after the path are kept, so `# see C:\tmp for details` becomes `# see C:/tmp for details`. The rule reads signs, not meaning: a backslash that shows none of them is taken as a separator, so `# C:\out+\t` becomes `# C:/out+/t`.
 
 ### 3.2 Reported for a Manual Fix
-Every path in a code string (`str`, `bytes` or f-string), comments where the text from the drive letter onwards may hold a backslash that is not a separator, or a second path (a `< > : " | ? *` character, a tab or other control character, a space before a backslash, regular-expression syntax, a directory holding a space outside a well-known Windows folder name such as `Program Files`, or a punctuated name followed by a one-letter escape such as `\t`), unparseable files and non-UTF-8 files. Each is reported with file, line and reason. A program may depend on the exact characters of a string in ways no static analysis can rule out (even `open(p).name` returns them), so these are for a person to change.
+Every path in a code string (`str`, `bytes` or f-string), unparseable files, non-UTF-8 files, and comments where the text from the drive letter onwards shows one of these signs:
+- a `< > : " | ? *` character, or a tab or other control character;
+- a space before a backslash;
+- regular-expression syntax;
+- a directory holding a space outside a well-known Windows folder name such as `Program Files`;
+- a backslash directly after a quote, comma, semicolon, equals sign or opening bracket (`# C:\tmp,sep='\t'`);
+- a one-letter escape such as `\t` after a punctuated name.
+
+Each is reported with file, line and reason. A program may depend on the exact characters of a string in ways no static analysis can rule out (even `open(p).name` returns them), so these are for a person to change.
 
 ### 3.3 Safety Steps
 1. Fail-closed backup before any write, only for files that will change.

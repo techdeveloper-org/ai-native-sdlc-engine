@@ -63,7 +63,7 @@ Attempt 3: Check -> Fail -> Force-continue (WARNING logged)
 |-------|-----------------|---------------|
 | Unicode UTF-8 | Reconfigure stdout/stderr encoding | YES |
 | ASCII Encoding | Report files for manual review | NO (report only) |
-| Windows Paths | Regex replace with backup/restore | YES |
+| Windows Paths | Rewrite drive paths in comments only, with backup/restore; paths in code are reported ([windows-path-policy.md](windows-path-policy.md)) | Comments only |
 
 ---
 

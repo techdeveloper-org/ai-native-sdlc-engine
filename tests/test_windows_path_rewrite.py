@@ -240,9 +240,47 @@ def test_doubled_separators_in_a_comment_are_converted():
         "\reports\nightly.log",
     ],
 )
-def test_eaten_escape_with_a_second_segment_fails_for_every_drive(drive, tail):
-    """Spaces and capitals do not hide a multi-segment path."""
-    assert classify_value(drive + ":" + tail)[0] == "report"
+def test_eaten_escape_on_other_drives_only_warns_whatever_follows(tmp_path, drive, tail):
+    """A later segment or file extension never turns the warning into a failure."""
+    (tmp_path / "m.py").write_text("P = {!r}\n".format(drive + ":" + tail), encoding="utf-8")
+    result = node_windows_path_check({"project_root": str(tmp_path)})
+    assert result["windows_path_check"] is True
+    assert result["windows_path_warnings"] == ["Possible path with a backslash eaten by an escape: m.py:1"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "a:\tfirst\nb:\tsecond.txt",
+        "Q:\nOpen it\nSee README.md",
+        "q:\tmatch \\d+",
+    ],
+)
+def test_ordinary_multi_part_strings_never_fail(tmp_path, value):
+    """Text with later escapes, extensions or backslashes is not a failure."""
+    (tmp_path / "m.py").write_text("P = {!r}\n".format(value), encoding="utf-8")
+    result = node_windows_path_check({"project_root": str(tmp_path)})
+    assert result["windows_path_check"] is True
+    assert result["windows_path_violating_files"] == []
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        ",sep='{0}t'",
+        ",sep='{0}x1f'",
+        ",delim={0}t",
+        ",x{0}n)",
+        "({0}t)",
+        ";end='{0}r{0}n'",
+    ],
+)
+def test_comment_with_a_non_separator_backslash_is_only_reported(tail):
+    """An escape written after the path keeps its backslash."""
+    source = comment(win("C:", "tmp") + tail.format(BS))
+    updated, fixed, left = rewrite_source(source)
+    assert updated == source
+    assert not fixed and len(left) == 1
 
 
 @pytest.mark.parametrize("drive", "CcDdEeGg")
