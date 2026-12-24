@@ -24,19 +24,8 @@ try:
 except ImportError:
     FlowState = dict  # type: ignore[misc,assignment]
 
-# _run_step is defined in the parent subgraph module.  Imported via try/except
-# because subgraph.py imports this module (circular chain); the fallback keeps
-# the module importable in isolation (unit tests, static analysis).
-try:
-    from sdlc_engine.pipeline.subgraph import _run_step
-except ImportError:  # pragma: no cover
-
-    def _run_step(step_number, label, fn, state, fallback_result=None):  # type: ignore[misc]
-        try:
-            return fn(state)
-        except Exception as exc:
-            logger.error("_run_step fallback caught exception in Step {}: {}", step_number, exc)
-            return fallback_result or {}
+# No fallback: a stand-in would drop the dry-run guard without saying so.
+from sdlc_engine.pipeline.subgraph import _run_step  # noqa: E402
 
 
 try:

@@ -16,6 +16,20 @@ key is needed and no other model is called.
 
 The server starts whenever the plugin is enabled.
 
+## First start
+
+The first start of each version downloads the engine and its dependencies. That can
+take longer than the roughly 30 seconds Claude Code waits for a server, and the
+tools are then missing from the session. Run this once in a terminal to fill the
+cache, then restart Claude Code:
+
+```
+uvx --from git+https://github.com/techdeveloper-org/ai-native-sdlc-engine@v2.7.3 python -c pass
+```
+
+If the server still times out, raise the limit for the session, in milliseconds:
+`MCP_TIMEOUT=120000 claude` (PowerShell: `$env:MCP_TIMEOUT=120000; claude`).
+
 ## Tools
 
 | Tool | What it does |

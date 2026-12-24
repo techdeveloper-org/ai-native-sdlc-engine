@@ -27,19 +27,8 @@ except ImportError:
         return ""
 
 
-# _run_step is defined in the parent subgraph module. Imported lazily because
-# subgraph.py imports this module, creating a circular chain; pulling it via
-# a late binding avoids the cycle at module load time.
-try:
-    from sdlc_engine.pipeline.subgraph import _run_step
-except ImportError:  # pragma: no cover -- defensive fallback for isolated imports
-
-    def _run_step(step_number, label, fn, state, fallback_result):  # type: ignore[misc]
-        try:
-            return fn(state)
-        except Exception as exc:
-            logger.error(f"_run_step fallback caught exception in Step {step_number}: {exc}")
-            return fallback_result
+# No fallback: a stand-in would drop the dry-run guard without saying so.
+from sdlc_engine.pipeline.subgraph import _run_step  # noqa: E402
 
 
 try:

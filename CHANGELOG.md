@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.3] - 2026-12-24
+
+### Changed
+- `import sdlc_engine` loads nothing else; compatibility aliases, subpackages and exports are imported on first use, so the `sdlc-tools` server no longer loads the pipeline or the LLM client (#377). An alias now appears in `sys.modules` only once something has imported it.
+- The plugin pins `v2.7.3`.
+
+### Fixed
+- `nodes` and the GitHub integration load the pipeline package before their own modules, so the import cycle between them resolves whichever is imported first. The step wrappers no longer fall back to a stand-in step runner, which ran every step even in a dry run (#377).
+
+### Known limitation
+- A first start with an empty uv cache still downloads the dependencies and can exceed the client's startup limit of about 30 s. The plugin README says how to prepare the cache (#377 stays open).
+
+---
+
 ## [2.7.2] - 2026-12-24
 
 ### Fixed

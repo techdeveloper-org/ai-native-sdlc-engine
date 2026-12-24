@@ -6,7 +6,12 @@ Re-exports all public symbols from sub-modules so callers can use:
     from sdlc_engine.integrations.github import GitHubOperationRouter
     from sdlc_engine.integrations.github import GitHubFacade, IssueResult, PRResult
     from sdlc_engine.integrations.github import check_merge_conflicts_bulletproof
+
+Imports the pipeline package first: the two import each other, and this order is
+the one in which every name exists when it is asked for.
 """
+
+import sdlc_engine.pipeline  # noqa: F401  # isort: skip
 
 from .facade import BranchResult, GitHubFacade, IssueResult, MergeResult, PRResult, PushResult  # noqa: F401
 from .integration import GitHubIntegration  # noqa: F401

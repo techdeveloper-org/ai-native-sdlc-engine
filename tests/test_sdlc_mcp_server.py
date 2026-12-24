@@ -100,6 +100,7 @@ def test_plugin_points_at_a_published_entry_point_of_this_version() -> None:
     )
     manifest = json.loads((plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     assert manifest["version"] == version
+    assert f"{args[1]} python -c pass" in (plugin / "README.md").read_text(encoding="utf-8")
 
 
 def test_check_project_returns_warnings_of_a_passing_check(tmp_path):
