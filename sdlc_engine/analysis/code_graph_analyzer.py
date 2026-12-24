@@ -721,6 +721,9 @@ class CodeGraphAnalyzer:
         except OSError as exc:
             logger.debug("code_graph_analyzer: session graph-analysis write skipped: %s", exc)
 
+        if os.environ.get("SDLC_READ_ONLY") == "1":
+            return
+
         # Write to project local cache for fast future reads
         try:
             local_cache_dir = self.project_root / ".claude-graph"

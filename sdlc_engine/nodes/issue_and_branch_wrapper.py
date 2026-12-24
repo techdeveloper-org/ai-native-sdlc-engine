@@ -24,19 +24,8 @@ try:
 except ImportError:
     FlowState = dict  # type: ignore[misc,assignment]
 
-# _run_step is defined in the parent subgraph module.  Imported via try/except
-# because subgraph.py imports this module (circular chain); the fallback keeps
-# the module importable in isolation (unit tests, static analysis).
-try:
-    from sdlc_engine.pipeline.subgraph import _run_step
-except ImportError:  # pragma: no cover
-
-    def _run_step(step_number, label, fn, state, fallback_result=None):  # type: ignore[misc]
-        try:
-            return fn(state)
-        except Exception as exc:
-            logger.error("_run_step fallback caught exception in Step {}: {}", step_number, exc)
-            return fallback_result or {}
+# No fallback: a stand-in would drop the dry-run guard without saying so.
+from sdlc_engine.pipeline.subgraph import _run_step  # noqa: E402
 
 
 try:
@@ -128,7 +117,8 @@ def step2_github_issue_node(state: FlowState) -> Dict[str, Any]:
     )
 
     # -- Jira Integration (after GitHub issue is created) ----------------
-    if os.environ.get("ENABLE_JIRA", "0") == "1":
+    dry_run = result.get("step2_status") == "DRY_RUN_SKIPPED"
+    if not dry_run and os.environ.get("ENABLE_JIRA", "0") == "1":
         try:
             from sdlc_engine.integrations.jira.lifecycle import Level3JiraWorkflow
 
@@ -204,7 +194,7 @@ def step3_branch_creation_node(state: FlowState) -> Dict[str, Any]:
         _with_network_retry,
         state,
         fallback_result={
-            "step3_branch_name": "fallback-branch",
+            "step3_branch_name": "",
             "step3_branch_created": False,
             "step3_status": "ERROR",
         },

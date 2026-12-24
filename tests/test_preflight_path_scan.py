@@ -168,7 +168,6 @@ class TestPreflightRecoveryHardening:
         assert updates["preflight_status"] == "OK"
         assert updates["preflight_guard_errors"] == []
 
-    @pytest.mark.usefixtures("as_windows")
     def test_fix_preflight_guard_issues_protects_docstring_spans(self, tmp_path):
         """Auto-fix rewrites hardcoded drive paths in code while preserving docstrings."""
         test_file = tmp_path / "sample.py"

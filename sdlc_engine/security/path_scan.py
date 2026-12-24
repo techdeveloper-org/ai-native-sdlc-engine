@@ -2,7 +2,9 @@
 
 Detection and fixing share this module so they cannot disagree. Only comments
 are rewritten. A path in a code string is reported and never changed, because no
-static analysis can prove that a program does not depend on its characters.
+static analysis can prove that a program does not depend on its characters. A
+drive path written with forward slashes is only worth a warning, and so is an
+eaten escape after a rarely used drive letter, which looks like ordinary text.
 
 Drive paths are never spelled out literally in this module, because the module
 is scanned by its own rule.
@@ -25,7 +27,8 @@ _BARE_DRIVE_ROOT = re.compile(r"""(?<![A-Za-z0-9_\\?/])[A-Z]:\\+(?=["'])""")
 _SEPARATORS = re.compile(r"\\+")
 _REGEX_SYNTAX = re.compile(r"\\(?:[.^$*+?()\[\]{}|]|[AZ]$|[dDsSwWbB](?:[+*{?$]|\\[dDsSwWbB]))")
 _PROSE_PUNCTUATION = re.compile(r"""[,;:'"=]""")
-_ESCAPE_LETTERS = frozenset("ntr0bfv")
+_LONE_ESCAPE = re.compile(r"[ntr0bfv](?![\w.-])")
+_NOT_BEFORE_SEPARATOR = tuple(",;'\"=([{")
 _SPACED_FOLDERS = frozenset(
     {
         "program files",
@@ -37,7 +40,10 @@ _SPACED_FOLDERS = frozenset(
     }
 )
 _SECOND_ITEM = re.compile(r"\s\\")
-_EATEN_ESCAPE = re.compile(r"^[CcDdEeGg]:[\t\n\r\x08\x0b\x0c](?=\S)")
+_EATEN = r"\x07\t\n\r\x08\x0b\x0c"
+_EATEN_ESCAPE = re.compile(rf"^[CcDdEeGg]:[{_EATEN}](?=\S)")
+_MAYBE_EATEN = re.compile(rf"^[A-Za-z]:[{_EATEN}](?=[^\s\\])")
+_SLASH_DRIVE = re.compile(r"""(?<![A-Za-z0-9_\\?/%])(?:[A-Za-z]:/(?=[\w.$~%{])|[A-Z]:/(?![^\s"']))""")
 _DOUBLED_REGEX = re.compile(r"\\[dDsSwWbBAZ]|[$^]")
 _MARKER = re.compile(r"(?<![\w-])" + ALLOW_MARKER + r"(?![\w-])")
 _FORBIDDEN = re.compile(r'[<>:"|?*]')
@@ -102,9 +108,11 @@ def _first_path(value: str) -> Optional[re.Match]:
 def _runs_into_prose(tail: str) -> bool:
     """Report whether a comment path may be followed by text holding backslashes.
 
-    Where a path ends inside a sentence cannot be decided in general, so a
-    directory between two backslashes may hold a space only when it is a
-    well-known Windows folder name.
+    Where a path ends inside a sentence cannot be decided in general, so these
+    signs stop the conversion: a directory holding a space outside a well-known
+    Windows folder name, a backslash directly after a quote, comma, semicolon,
+    equals sign or opening bracket, and a one-letter escape after a punctuated
+    name.
 
     Args:
         tail: Comment text from the drive letter to the end.
@@ -113,9 +121,15 @@ def _runs_into_prose(tail: str) -> bool:
         bool: True when converting every backslash could change other text.
     """
     segments = _SEPARATORS.split(tail)
-    if len(segments) > 2 and segments[-1] in _ESCAPE_LETTERS and _PROSE_PUNCTUATION.search(segments[-2]):
+    if any(
+        _PROSE_PUNCTUATION.search(before) and _LONE_ESCAPE.match(after)
+        for before, after in zip(segments[1:], segments[2:])
+    ):
         return True
-    return any(len(segment.split()) > 1 and segment.lower() not in _SPACED_FOLDERS for segment in segments[1:-1])
+    return any(
+        segment.endswith(_NOT_BEFORE_SEPARATOR) or (len(segment.split()) > 1 and segment.lower() not in _SPACED_FOLDERS)
+        for segment in segments[1:-1]
+    )
 
 
 def classify_value(value: str) -> Tuple[str, str]:
@@ -296,6 +310,83 @@ def _analyze_tree(tree: ast.AST, source: str) -> List[Finding]:
         findings.append(Finding(row, "comment", True, "", span, text))
 
     return sorted(findings, key=lambda f: (f.line, f.span))
+
+
+def forward_slash_lines(source: str) -> List[int]:
+    """Find the drive paths written with forward slashes.
+
+    They work on Windows but not elsewhere, so they are warnings and never fail
+    the check. Docstrings and ``path-ok`` lines are ignored.
+
+    Args:
+        source: Python source without a byte order mark.
+
+    Returns:
+        List[int]: Line numbers in order.
+    """
+    if ":/" not in source:
+        return []
+    comments = _comments(source)
+    allowed = {tok.start[0] for tok in comments if _MARKER.search(tok.string)}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            tree = ast.parse(source)
+        except (SyntaxError, ValueError, RecursionError):
+            return [
+                number
+                for number, line in enumerate(source.splitlines(), 1)
+                if _SLASH_DRIVE.search(line) and not _MARKER.search(line.partition("#")[2])
+            ]
+
+    found = {tok.start[0] for tok in comments if tok.start[0] not in allowed and _SLASH_DRIVE.search(tok.string)}
+    docstrings = _docstring_nodes(tree)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Constant) or not isinstance(node.value, (str, bytes)) or id(node) in docstrings:
+            continue
+        value = node.value.decode("latin-1") if isinstance(node.value, bytes) else node.value
+        if _SLASH_DRIVE.search(value) and not allowed.intersection(range(node.lineno, node.end_lineno + 1)):
+            found.add(node.lineno)
+    return sorted(found)
+
+
+def ambiguous_escape_lines(source: str) -> List[int]:
+    """Find the literals that may be a path with a backslash eaten by an escape.
+
+    For a drive letter other than C, D, E and G, the value reads the same as a
+    label followed by a newline or a tab, whatever comes later, so it is a
+    warning and never fails the check. Docstrings and ``path-ok`` lines are
+    ignored, as are files that do not parse.
+
+    Args:
+        source: Python source without a byte order mark.
+
+    Returns:
+        List[int]: Line numbers in order.
+    """
+    if ":" + _BS not in source:
+        return []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            tree = ast.parse(source)
+        except (SyntaxError, ValueError, RecursionError):
+            return []
+
+    allowed = {tok.start[0] for tok in _comments(source) if _MARKER.search(tok.string)}
+    docstrings = _docstring_nodes(tree)
+    found = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Constant) or not isinstance(node.value, (str, bytes)) or id(node) in docstrings:
+            continue
+        value = node.value.decode("latin-1") if isinstance(node.value, bytes) else node.value
+        if (
+            _MAYBE_EATEN.match(value)
+            and classify_value(value)[0] == "none"
+            and not allowed.intersection(range(node.lineno, node.end_lineno + 1))
+        ):
+            found.add(node.lineno)
+    return sorted(found)
 
 
 def rewrite_source(source: str) -> Tuple[str, List[Finding], List[Finding]]:

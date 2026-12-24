@@ -12,6 +12,7 @@ Contains:
 import codecs
 import logging
 import os
+import stat
 import sys
 import threading
 import uuid
@@ -85,6 +86,8 @@ def _atomic_write_bytes(file_path: Path, data: bytes) -> None:
     tmp_file = file_path.with_name(f".{file_path.name}.tmp.{token}")
     try:
         tmp_file.write_bytes(data)
+        if os.name != "nt" and file_path.exists():
+            os.chmod(tmp_file, stat.S_IMODE(file_path.stat().st_mode))
         os.replace(tmp_file, file_path)
     except Exception:
         if tmp_file.exists():
@@ -427,7 +430,7 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
        - Fail-closed backup creation prior to mutation and immediate atomic rollback
          if AST compilation or post-fix verification scanning detects residual defects.
        - Non-auto-fixable binary corruptions and null bytes flagged for manual developer review.
-    3. Windows backslash drive paths converted to canonical forward slashes.
+    3. Windows backslash drive paths in comments converted to forward slashes, on every platform.
 
     Args:
         state: FlowState containing preflight verification results and project context.
@@ -638,7 +641,7 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
                 error_type="EncodingFixError",
             )
 
-    if not state.get("windows_path_check") and sys.platform == "win32":
+    if not state.get("windows_path_check"):
         try:
             from sdlc_engine.security.path_scan import rewrite_source
             from sdlc_engine.security.preflight_nodes import _iter_project_py_files

@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.3] - 2026-12-24
+
+### Changed
+- `import sdlc_engine` loads nothing else; compatibility aliases, subpackages and exports are imported on first use, so the `sdlc-tools` server no longer loads the pipeline or the LLM client (#377). An alias now appears in `sys.modules` only once something has imported it.
+- The plugin pins `v2.7.3`.
+
+### Fixed
+- `nodes` and the GitHub integration load the pipeline package before their own modules, so the import cycle between them resolves whichever is imported first. The step wrappers no longer fall back to a stand-in step runner, which ran every step even in a dry run (#377).
+
+### Known limitation
+- A first start with an empty uv cache still downloads the dependencies and can exceed the client's startup limit of about 30 s. The plugin README says how to prepare the cache (#377 stays open).
+
+---
+
+## [2.7.2] - 2026-12-24
+
+### Fixed
+- `--invoked-by=plan` is read-only with or without `--dry-run`: no GitHub issue, Jira ticket, branch or commit, no Level 0 auto-fix, and no `.claude-graph/` or `flow-trace.json` in the project (#379).
+- A failed issue or branch creation reports `ERROR` with the reason instead of `OK` (#379).
+- A dry run no longer creates a Jira ticket when `ENABLE_JIRA=1`.
+
+---
+
+## [2.7.1] - 2026-12-24
+
+### Changed
+- The Level 0 Windows path check and its comment auto-fix run on every platform, not only Windows (#375).
+- Drive paths written with forward slashes are warnings. Warnings are logged and returned by the `check_project` MCP tool.
+
+### Fixed
+- A backslash eaten by an escape on a drive letter other than C, D, E and G reads like ordinary text, so it is only a warning and never fails the check.
+- A comment such as `# C:\tmp,sep='\t'` is reported instead of rewritten: a backslash after a quote, comma, semicolon, equals sign or opening bracket is not taken as a separator.
+- The recovery policy no longer says the path auto-fix is a regex replace; it rewrites comments only.
+- The path check error mentions truncation when violations also exist.
+- The auto-fix keeps file permissions on Linux and macOS.
+- Windows path policy and README describe what the check and auto-fix do.
+
+---
+
 ## [2.7.0] - 2026-12-23
 
 ### Added

@@ -55,12 +55,15 @@ if str(_project_root) not in sys.path:
 # scripts/pipeline_invocation.py for why there is no way around it.
 # ============================================================================
 from pipeline_invocation import (  # noqa: E402
+    declared_value,
     discarded_message_lines,
     discarded_message_prefix,
     enforce_explicit_invocation,
 )
 
 enforce_explicit_invocation(sys.argv[1:])
+
+from sdlc_engine.shared.run_mode import apply_run_mode, is_read_only  # noqa: E402
 
 # ============================================================================
 # CONFIG LOADER - JSON config -> os.environ (before any imports that read env)
@@ -130,6 +133,8 @@ def _setup_graceful_shutdown():
 
         # Write a minimal interrupted flow-trace so downstream hooks can detect it
         try:
+            if is_read_only():
+                sys.exit(0)
             trace_path = Path.cwd() / "flow-trace.json"
             interrupted_trace = {
                 "status": "interrupted",
@@ -526,10 +531,12 @@ def main():
                 print("  --orchestration-template=PATH Pre-filled template JSON (skips Steps 0-5)")
                 print("  --summary,-s                  Print summary output")
                 print(
-                    "  --dry-run                     Run Steps 0-7 only (analysis + prompt), skip GitHub/implementation"
+                    "  --dry-run                     Run Steps 0-1 only (analysis + prompt), skip GitHub/implementation"
                 )
                 print("  --help,-h                     Show this help")
                 sys.exit(0)
+
+        apply_run_mode(declared_value(sys.argv[1:]) or "")
 
         # Run engine (user_message auto-captured from stdin if not provided)
         if not user_message:
@@ -596,7 +603,7 @@ def main():
             print(f"Complexity: {result.get('step1_complexity', 'N/A')}/25")
             print(f"Prompt saved to: {result.get('step1_system_prompt_file', 'N/A')}")
             print("===")
-            print("GitHub issue, implementation, PR, review, docs SKIPPED (--dry-run)")
+            print("GitHub issue, branch, implementation, PR, review, docs SKIPPED (dry run)")
 
         # Return status code
         # HOOK FIX: Always return 0 so Claude Code doesn't treat flow errors as hook failures

@@ -21,7 +21,8 @@ def _run(code: str) -> None:
     Args:
         code: Python source; a failed assert fails the calling test.
     """
-    env = {**os.environ, "PYTHONPATH": str(_REPO), "PYTHONDONTWRITEBYTECODE": "1"}
+    path = os.pathsep.join([str(_REPO), *filter(None, sys.path)])
+    env = {**os.environ, "PYTHONPATH": path, "PYTHONDONTWRITEBYTECODE": "1"}
     done = subprocess.run(
         [sys.executable, "-c", code],
         cwd=_REPO,

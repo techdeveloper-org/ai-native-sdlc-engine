@@ -538,22 +538,27 @@ def _run_step(
 # ============================================================================
 # STEP NODE WRAPPERS - Extracted to sdlc_pipeline/nodes/ package
 # ============================================================================
-from sdlc_engine.nodes import (  # noqa: F401,E402
-    _build_retry_history_context,
-    orchestration_pre_analysis_node,
-    route_pre_analysis,
-    sdlc_init_node,
-    step0_callgraph_snapshot_node,
-    step0_project_context_node,
-    step1_task_analysis_node,
-    step2_github_issue_node,
-    step3_branch_creation_node,
-    step4_implementation_note,
-    step5_pull_request_node,
+from sdlc_engine.nodes.closure_docs_summary_wrapper import (  # noqa: F401,E402
     step6_issue_closure_node,
     step7_docs_update_node,
     step8_final_summary_node,
 )
+from sdlc_engine.nodes.implementation_and_review_wrapper import (  # noqa: F401,E402
+    step4_implementation_note,
+    step5_pull_request_node,
+)
+from sdlc_engine.nodes.issue_and_branch_wrapper import (  # noqa: F401,E402
+    _build_retry_history_context,
+    step2_github_issue_node,
+    step3_branch_creation_node,
+)
+from sdlc_engine.nodes.orchestration import orchestration_pre_analysis_node, route_pre_analysis  # noqa: F401,E402
+from sdlc_engine.nodes.pre_nodes import (  # noqa: F401,E402
+    sdlc_init_node,
+    step0_callgraph_snapshot_node,
+    step0_project_context_node,
+)
+from sdlc_engine.nodes.task_orchestration import step1_task_analysis_node  # noqa: F401,E402
 
 # ============================================================================
 # MERGE NODE - Final status determination

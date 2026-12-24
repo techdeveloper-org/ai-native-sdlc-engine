@@ -176,13 +176,3 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(
                 pytest.mark.xfail(reason="Integration tests require full service initialization", strict=False)
             )
-
-
-@pytest.fixture
-def as_windows(monkeypatch):
-    """Make the Windows-only drive-path fixer run on any platform.
-
-    Args:
-        monkeypatch: Pytest patcher that restores the platform afterwards.
-    """
-    monkeypatch.setattr(sys, "platform", "win32")

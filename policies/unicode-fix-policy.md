@@ -36,6 +36,7 @@ them would only exhaust the retry budget.
 
 ## 5. Failure handling
 
+- **Read-only plan run:** with `--invoked-by=plan` the check reports but never offers or applies the auto-fix; the run lists the files and continues to Level 1.
 - Failure sets `unicode_check=False` and `unicode_check_error`; the user chooses auto-fix or skip.
 - Retries are bounded by `MAX_PREFLIGHT_ATTEMPTS` and restart at the first Level 0 node.
 - The auto-fixer writes only to regular files inside the project root that are not reached

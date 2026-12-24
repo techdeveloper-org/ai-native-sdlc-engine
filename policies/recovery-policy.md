@@ -33,6 +33,9 @@ Offer two options:
 
 ### Step 3: Non-TTY Fallback
 
+In a read-only plan run (`--invoked-by=plan`) no fix is offered or applied: the run reports the
+failed checks and continues, or stops when `SDLC_STRICT_PREFLIGHT=1` and there is no terminal.
+
 In hook mode (non-interactive / no TTY):
 - Default to **"auto-fix"** automatically
 - Log that auto-fix was chosen due to non-TTY context
@@ -63,7 +66,7 @@ Attempt 3: Check -> Fail -> Force-continue (WARNING logged)
 |-------|-----------------|---------------|
 | Unicode UTF-8 | Reconfigure stdout/stderr encoding | YES |
 | ASCII Encoding | Report files for manual review | NO (report only) |
-| Windows Paths | Regex replace with backup/restore | YES |
+| Windows Paths | Rewrite drive paths in comments only, with backup/restore; paths in code are reported ([windows-path-policy.md](windows-path-policy.md)) | Comments only |
 
 ---
 

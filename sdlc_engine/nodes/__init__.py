@@ -7,7 +7,12 @@ step wrapper nodes that call _run_step() from the parent.
 CHANGE LOG (v1.13.0):
   Removed exports for Steps 1, 3, 4, 5, 6, 7 -- collapsed into Step 0 template.
   Removed route_to_plan_or_breakdown -- only used by the now-removed Step 1 routing.
+
+Imports the pipeline package first: the two import each other, and this order is
+the one in which every name exists when it is asked for.
 """
+
+import sdlc_engine.pipeline  # noqa: F401  # isort: skip
 
 from .closure_docs_summary_wrapper import step6_issue_closure_node, step7_docs_update_node, step8_final_summary_node
 from .implementation_and_review_wrapper import step4_implementation_note, step5_pull_request_node
