@@ -237,8 +237,10 @@ def node_encoding_validation(state: FlowState) -> dict:
 def node_windows_path_check(state: FlowState) -> dict:
     """Find hardcoded Windows drive paths in the project's Python files.
 
-    Runs on every platform. Backslash drive paths fail the check; forward-slash
-    drive paths are logged as warnings and never fail it.
+    Runs on every platform. Backslash drive paths fail the check. Forward-slash
+    drive paths, and literals that may hold an eaten backslash but read like
+    ordinary text, are warnings: logged, listed in ``windows_path_warnings`` and
+    never a failure.
 
     Args:
         state: FlowState
@@ -258,16 +260,23 @@ def node_windows_path_check(state: FlowState) -> dict:
             updates["windows_path_check"] = True
             updates["windows_path_check_error"] = None
             updates["windows_path_violating_files"] = []
+            updates["windows_path_warnings"] = []
             write_level_log(state, "level-minus1", "windows-path-check", "SKIP", time.time() - _step_start, updates)
             return updates
 
-        from sdlc_engine.security.path_scan import analyze_source, forward_slash_lines, is_advisory_file
+        from sdlc_engine.security.path_scan import (
+            ambiguous_escape_lines,
+            analyze_source,
+            forward_slash_lines,
+            is_advisory_file,
+        )
         from sdlc_engine.security.scan_utils import PATH_SCAN_CAP
 
         _path_files = list(_iter_project_py_files(project_root, cap=PATH_SCAN_CAP + 1))
         truncated = len(_path_files) > PATH_SCAN_CAP
         issues = []
         any_fixable = False
+        warned = []
         for py_file in _path_files[:PATH_SCAN_CAP]:
             try:
                 rel = py_file.resolve().relative_to(project_root.resolve()).as_posix()
@@ -277,8 +286,13 @@ def node_windows_path_check(state: FlowState) -> dict:
                 raw = py_file.read_bytes()
                 content = raw.decode("utf-8-sig", errors="replace")
                 findings = analyze_source(content)
-                for line in forward_slash_lines(content):
-                    _logger.warning("Forward-slash drive path (warning only): %s:%d", rel, line)
+                for label, lines in (
+                    ("Forward-slash drive path", forward_slash_lines(content)),
+                    ("Possible path with a backslash eaten by an escape", ambiguous_escape_lines(content)),
+                ):
+                    for line in lines:
+                        warned.append(f"{label}: {rel}:{line}")
+                        _logger.warning("%s (warning only): %s:%d", label, rel, line)
                 if not findings:
                     continue
                 if is_advisory_file(rel):
@@ -296,6 +310,7 @@ def node_windows_path_check(state: FlowState) -> dict:
                     issues.append(rel)
 
         updates["windows_path_violating_files"] = issues
+        updates["windows_path_warnings"] = warned
         updates["windows_path_manual_only"] = bool(issues or truncated) and not any_fixable
         if issues or truncated:
             updates["windows_path_check"] = False

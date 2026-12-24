@@ -34,10 +34,15 @@ Detection and auto-fix share one analyser, `sdlc_engine/security/path_scan.py`, 
 ### 2.3 Is It a Path?
 A candidate is a drive letter, colon and backslash not preceded by a letter, digit, `_`, `?`, `\` or `/` (so UNC, `\\?\` and URL forms are exempt). It is ignored when it is an escape or label (`f:\n`), a lowercase drive with nothing after it (`y:\`), followed by a space or a regex class with a quantifier, or when the first segment has no letter or digit.
 
-A non-raw literal whose backslash became a control character (`\t`, `\n`, `\b`, ...) is reported when the value starts with a drive letter and colon followed by it: for `C`, `D`, `E` and `G` before any non-space character; for every other letter only when the rest starts with a lowercase letter, digit or `_`, is at least two characters long and has no space before the next separator. So `Note:\n`, `Q:\nWhat is it?` and `x:\ty` are not paths.
+A non-raw literal whose backslash became a control character (`\t`, `\n`, `\b`, ...) is judged when the value **starts** with a drive letter and colon followed by it:
+- `C`, `D`, `E` and `G`: reported before any non-space character.
+- Every other letter: reported only when the value shows a second path segment, which is another backslash that survived, or a later eaten escape in a value that ends in a file extension (`"H:\new folder\report.csv"`).
+- Every other letter with a single name (`"F:\new"`, `"H:\temp\new"`): this cannot be told from ordinary text such as `"y:\nyes"` or `"q:\tvalue"`, so it is only a **warning** and never fails the check.
 
-### 2.4 Forward-Slash Drive Paths
-A drive letter followed by `:/` in a string or comment is logged as a warning with file and line. It never fails the check and is never rewritten. URLs such as `file:///C:/...`, docstrings and `path-ok` lines are not warned about.
+A space or another backslash directly after the eaten escape is neither reported nor warned about for those other letters.
+
+### 2.4 Warnings
+A drive letter followed by `:/` in a string or comment, and the single-name case of section 2.3, are warnings with file and line. They are logged and listed in `windows_path_warnings`, which the MCP tool `check_project` returns as `warnings` even when the check passes. They never fail the check and are never rewritten. URLs such as `file:///C:/...`, docstrings and `path-ok` lines are not warned about.
 
 ### 2.5 Exemptions
 - A `path-ok` comment on any line of the literal.
@@ -84,6 +89,7 @@ Every path in a code string (`str`, `bytes` or f-string), comments where the tex
 | `windows_path_check` | `bool` | `True` if no backslash paths exist or `project_root` is not a directory; `False` if detected, if the scan was truncated or if it failed |
 | `windows_path_check_error` | `Optional[str]` | Truncated error message containing first 2 problem files, e.g. `Backslash paths found: app.py, utils.py`, followed by the truncation notice when more than 5000 files exist (None on pass) |
 | `windows_path_violating_files` | `List[str]` | Relative paths of non-test project files with Windows drive paths, plus files that could not be read (POSIX forward slashes, [] on pass) |
+| `windows_path_warnings` | `List[str]` | `<kind>: <path>:<line>` for each warning of section 2.4; present on pass and on failure, never changes the result |
 | `preflight_status` | `str` | `"OK"` (all checks passed) or `"FAILED"` (triggering recovery) |
 | `preflight_guard_errors` | `List[str]` | Errors encountered across pre-flight guard checks and recovery ([] on all checks pass) |
 | `auto_fix_complete` | `bool` | `True` when preflight checks pass or auto-fix succeeds with zero errors; `False` otherwise |

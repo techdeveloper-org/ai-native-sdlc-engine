@@ -11,10 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - The Level 0 Windows path check and its comment auto-fix run on every platform, not only Windows (#375).
-- Drive paths written with forward slashes are logged as warnings.
+- Drive paths written with forward slashes are warnings. Warnings are logged and returned by the `check_project` MCP tool.
 
 ### Fixed
-- A backslash eaten by an escape is detected for every drive letter, not only C, D, E and G.
+- A backslash eaten by an escape is also reported for drive letters other than C, D, E and G when the literal shows a second path segment. A single name such as `"F:\new"` reads like ordinary text, so it is only a warning.
 - The path check error mentions truncation when violations also exist.
 - The auto-fix keeps file permissions on Linux and macOS.
 - Windows path policy and README describe what the check and auto-fix do.

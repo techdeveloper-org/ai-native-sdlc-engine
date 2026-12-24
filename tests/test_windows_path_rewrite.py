@@ -10,6 +10,7 @@ import pytest
 from sdlc_engine.routing.preflight_guard_routes import route_after_preflight_guard
 from sdlc_engine.security import scan_utils
 from sdlc_engine.security.path_scan import (
+    ambiguous_escape_lines,
     analyze_source,
     classify_value,
     forward_slash_lines,
@@ -228,10 +229,70 @@ def test_doubled_separators_in_a_comment_are_converted():
 
 
 @pytest.mark.parametrize("drive", "ABFHKQZabfhkqz")
-@pytest.mark.parametrize("tail", ["\new", "\temp", "\bin\\x", "\apps", "\reports\nightly"])
-def test_eaten_escapes_are_reported_for_every_drive(drive, tail):
-    """A non-raw literal is caught whatever its drive letter is."""
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "\new folder\report.csv",
+        "\temp files\\y.txt",
+        "\nVidia\\drv",
+        "\nightly build\\x",
+        "\bin\\x",
+        "\reports\nightly.log",
+    ],
+)
+def test_eaten_escape_with_a_second_segment_fails_for_every_drive(drive, tail):
+    """Spaces and capitals do not hide a multi-segment path."""
     assert classify_value(drive + ":" + tail)[0] == "report"
+
+
+@pytest.mark.parametrize("drive", "CcDdEeGg")
+@pytest.mark.parametrize("tail", ["\new", "\tEMP", "\no", "\ab", "\tv", "\n2", "\new(1)"])
+def test_single_name_fails_for_the_common_drives(drive, tail):
+    """On these letters any eaten escape is a path."""
+    assert classify_value(drive + ":" + tail)[0] == "report"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "F:\new",
+        "H:\temp",
+        "F:\tEMP",
+        "F:\no",
+        "F:\ab",
+        "F:\tv",
+        "F:\n2",
+        "F:\new(1)",
+        "x:\tvalue",
+        "y:\nyes",
+        "n:\nnone",
+        "Q:\nanswer",
+        "q:\tvalue",
+        "b:\ndef",
+        "a:\nfoo",
+    ],
+)
+def test_single_name_on_other_drives_warns_and_never_fails(tmp_path, caplog, value):
+    """It reads like ordinary text, so it is surfaced without failing the run."""
+    (tmp_path / "m.py").write_text("P = {!r}\n".format(value), encoding="utf-8")
+    result = node_windows_path_check({"project_root": str(tmp_path)})
+    assert result["windows_path_check"] is True
+    assert result["windows_path_warnings"] == ["Possible path with a backslash eaten by an escape: m.py:1"]
+    assert "(warning only): m.py:1" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'P = "F:\\new"  # path-ok\n',
+        '''"""F:\\new"""\n''',
+        'P = "Note:\\nfoo"\n',
+        'P = "n:\\n    pass"\n',
+    ],
+)
+def test_eaten_escape_warning_skips_marked_docstrings_and_labels(source):
+    """Nothing to warn about."""
+    assert ambiguous_escape_lines(source) == []
 
 
 @pytest.mark.parametrize("value", ["Note:\n", "Note:\nfoo", "Q:\nWhat is it?", "x:\ty", "A:\nB", "n:\n    pass"])
@@ -288,7 +349,5 @@ def test_fixer_keeps_the_executable_bit(tmp_path):
     target = tmp_path / "run.py"
     target.write_text("# {}\n".format(win("C:", "x")), encoding="utf-8")
     target.chmod(0o755)
-    fix_preflight_guard_issues(
-        {"project_root": str(tmp_path), "encoding_check": True, "windows_path_check": False}
-    )
+    fix_preflight_guard_issues({"project_root": str(tmp_path), "encoding_check": True, "windows_path_check": False})
     assert target.stat().st_mode & 0o777 == 0o755

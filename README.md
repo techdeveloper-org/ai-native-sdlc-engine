@@ -164,7 +164,7 @@ The table below provides a high-level summary of the 11 execution stages, their 
 
 | Stage & Level | Phase Scope | Governing Policies | Enforced Gates & Exit Invariants |
 |:---|:---|:---|:---|
-| **Stage 0 (Level 0)** | Pre-Flight Sanitization | Policies 1–6 (Path, UTF-8, Unicode, Recovery, Preferences, Context) | Clean workspace, normalized POSIX paths, strict UTF-8 non-BOM, docs read <= 800 lines. |
+| **Stage 0 (Level 0)** | Pre-Flight Sanitization | Policies 1–6 (Path, UTF-8, Unicode, Recovery, Preferences, Context) | Clean workspace, no backslash drive paths, strict UTF-8 non-BOM, docs read <= 800 lines. |
 | **Stage 1 (Level 1)** | Context & State Sync | Policies 7–9 (Session, Budget, Compaction) | Unique session UUID, $2/task budget ceiling armed, context headroom sized. |
 | **Stage 2 (Level 2, Step 0)** | AST CallGraph Pre-Analysis | Policies 10–14 (CallGraph, CodeGraph, Patterns, Scripts, Decision Engine) | Complete blast radius mapped, circular dependencies flagged, risk score [1–25]. |
 | **Stage 3 (Level 2, Step 1)** | Planning & Model Routing | Policies 15–20 (Plan Mode, Breakdown, Models, Anti-Hallucination, Consultation, Prompt) | **BLOCKING**: Plan approved first, atomic subtasks in `task.md`, zero hallucinated APIs. |
@@ -194,7 +194,7 @@ The following sections explain the exact chronological execution order across ea
 | **5** | [`policies/user-preferences-policy.md`](policies/user-preferences-policy.md) | Transformative | Loads developer persona, language preferences (Hinglish/English), and output formatting styles. | User preference profile |
 | **6** | [`policies/context-reading-policy.md`](policies/context-reading-policy.md) | Guardrail | Mandates reading `README.md`, `SRS.md`, and `AGENTS.md` before coding, capped at 800 lines budget. | Project baseline context |
 
-* **Gate Exit Criterion**: Environment verified 100% clean, paths normalized, and project baseline understood.
+* **Gate Exit Criterion**: Environment verified 100% clean, no backslash drive paths or an explicit report of them, and project baseline understood.
 
 #### Stage 1: Context & State Synchronization (Level 1, Steps 7–9)
 * **Chronological Position**: **Step 2 (T = 1)**. Runs after environment sanitization to provision session boundaries and spend caps.

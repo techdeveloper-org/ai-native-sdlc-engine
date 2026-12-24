@@ -109,6 +109,7 @@ class FlowState(TypedDict, total=False):
     encoding_manual_only: bool  # no encoding finding can be auto-fixed
     preflight_no_progress: bool  # the last fix pass changed no file, so another cannot help
     windows_path_violating_files: List[str]  # files containing hardcoded Windows backslash paths
+    windows_path_warnings: List[str]  # drive paths worth a look that never fail the check
 
     # ===========================================================================
     # LEVEL 1: SYNC SYSTEM (3 PARALLEL TASKS: session + complexity + context)

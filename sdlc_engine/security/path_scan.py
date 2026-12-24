@@ -3,7 +3,8 @@
 Detection and fixing share this module so they cannot disagree. Only comments
 are rewritten. A path in a code string is reported and never changed, because no
 static analysis can prove that a program does not depend on its characters. A
-drive path written with forward slashes is only worth a warning.
+drive path written with forward slashes is only worth a warning, and so is a
+single name after an eaten escape, which looks the same as ordinary text.
 
 Drive paths are never spelled out literally in this module, because the module
 is scanned by its own rule.
@@ -39,10 +40,10 @@ _SPACED_FOLDERS = frozenset(
 )
 _SECOND_ITEM = re.compile(r"\s\\")
 _EATEN = r"\x07\t\n\r\x08\x0b\x0c"
-_EATEN_ESCAPE = re.compile(
-    rf"^(?:[CcDdEeGg]:[{_EATEN}](?=\S)"
-    rf"|[A-Za-z]:[{_EATEN}][a-z0-9_][\w.\-]+(?:[\\/{_EATEN}][\w.\- ]*)*\Z)"
-)
+_SECOND_SEGMENT = rf"(?:\\|[{_EATEN}][^{_EATEN}]*\.[A-Za-z]\w{{0,4}}\Z)"
+_AMBIGUOUS_START = rf"[A-Za-z]:[{_EATEN}](?=[^\s\\])"
+_EATEN_ESCAPE = re.compile(rf"^(?:[CcDdEeGg]:[{_EATEN}](?=\S)|{_AMBIGUOUS_START}(?=[\s\S]*{_SECOND_SEGMENT}))")
+_MAYBE_EATEN = re.compile("^" + _AMBIGUOUS_START)
 _SLASH_DRIVE = re.compile(r"""(?<![A-Za-z0-9_\\?/%])(?:[A-Za-z]:/(?=[\w.$~%{])|[A-Z]:/(?![^\s"']))""")
 _DOUBLED_REGEX = re.compile(r"\\[dDsSwWbBAZ]|[$^]")
 _MARKER = re.compile(r"(?<![\w-])" + ALLOW_MARKER + r"(?![\w-])")
@@ -338,6 +339,45 @@ def forward_slash_lines(source: str) -> List[int]:
             continue
         value = node.value.decode("latin-1") if isinstance(node.value, bytes) else node.value
         if _SLASH_DRIVE.search(value) and not allowed.intersection(range(node.lineno, node.end_lineno + 1)):
+            found.add(node.lineno)
+    return sorted(found)
+
+
+def ambiguous_escape_lines(source: str) -> List[int]:
+    """Find the literals that may be a path with a backslash eaten by an escape.
+
+    For a drive letter other than C, D, E and G, a single name after the eaten
+    escape reads the same as a label followed by a newline or a tab, so it is a
+    warning and never fails the check. Docstrings and ``path-ok`` lines are
+    ignored, as are files that do not parse.
+
+    Args:
+        source: Python source without a byte order mark.
+
+    Returns:
+        List[int]: Line numbers in order.
+    """
+    if ":" + _BS not in source:
+        return []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            tree = ast.parse(source)
+        except (SyntaxError, ValueError, RecursionError):
+            return []
+
+    allowed = {tok.start[0] for tok in _comments(source) if _MARKER.search(tok.string)}
+    docstrings = _docstring_nodes(tree)
+    found = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Constant) or not isinstance(node.value, (str, bytes)) or id(node) in docstrings:
+            continue
+        value = node.value.decode("latin-1") if isinstance(node.value, bytes) else node.value
+        if (
+            _MAYBE_EATEN.match(value)
+            and classify_value(value)[0] == "none"
+            and not allowed.intersection(range(node.lineno, node.end_lineno + 1))
+        ):
             found.add(node.lineno)
     return sorted(found)
 
