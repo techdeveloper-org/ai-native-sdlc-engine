@@ -1,7 +1,7 @@
 # System Requirements Analysis
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.7.1
+**Version:** 2.7.2
 **Date:** 2026-12-24
 **Author:** AI-Native SDLC Engine Team
 
@@ -1215,3 +1215,4 @@ User Prompt
 | 2026-12-23 | 2.6.0 | Level 0 escalation gate (#368) | FR-368: unresolved pre-flight failures SHALL reach a person or a strict-mode stop before Level 1. Priority High, source GitHub #368. AC-368: tests/test_level0_escalation.py passes. | Done |
 | 2026-12-23 | 2.7.0 | sdlc-tools plugin (#373) | FR-373: the system SHALL offer its checks and analysis to the current Claude Code session without calling any LLM. Priority High, source GitHub #373. AC-373: tests/test_sdlc_mcp_server.py passes. | Done |
 | 2026-12-24 | 2.7.1 | Windows path check on every platform (#375) | AC-358 (Updated 2026-12-24): the path check and comment auto-fix SHALL run on every platform; forward-slash drive paths, and eaten escapes on drive letters other than C, D, E and G, SHALL only warn, and warnings SHALL be returned by check_project; a comment whose backslash may not be a separator SHALL be reported, not rewritten. tests/test_windows_path_rewrite.py, tests/test_windows_path_policy.py and tests/e2e/test_windows_path_policy_mcp.py pass. | Done |
+| 2026-12-24 | 2.7.2 | Read-only plan run and truthful step status (#379) | AC (Updated 2026-12-24): a `plan` run SHALL create no issue, ticket, branch or commit and SHALL write nothing into the project, with or without --dry-run; a failed issue or branch creation SHALL be reported as ERROR with its reason. tests/e2e/test_plan_is_read_only.py passes. | Done |

@@ -80,6 +80,7 @@ Each rewrite takes a backup first (fail-closed), writes atomically, is verified,
 ## 4. Recovery Loop & Bounds
 
 - **No retry without progress:** when nothing can be auto-fixed (`encoding_manual_only`), or a fix pass changes no file (backup or write refused), the pipeline reports and continues without retrying.
+- **Read-only plan run:** with `--invoked-by=plan` the check reports but never offers or applies the auto-fix; the run lists the files and continues to Level 1.
 - **Retry Budget:** `MAX_PREFLIGHT_ATTEMPTS = 3` (enforced in graph routing via `ask_preflight_guard_fix`).
 - **Interactive Terminal Resolution:** In interactive environments (`sys.stdin.isatty() == True`), prompts operator with explicit action choices:
   - `[auto-fix]`: Apply the rewrites in section 3.

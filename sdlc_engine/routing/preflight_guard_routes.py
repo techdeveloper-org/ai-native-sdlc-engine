@@ -6,6 +6,7 @@ and the user choice / retry loop.
 
 from typing import Literal
 
+from sdlc_engine.shared.run_mode import is_read_only
 from sdlc_engine.quality.runtime_verification.verifier import RuntimeVerifier
 
 from .flow_state import FlowState, StepKeys
@@ -19,6 +20,7 @@ def route_after_preflight_guard(state: FlowState) -> Literal["ask_preflight_guar
 
     - If OK: go to Level 1 session loader (level1_session)
     - If FAILED: ask user for recovery (ask_preflight_guard_fix)
+    - In a read-only run: go to level1_session, because the fix edits files
     """
     status = state.get(StepKeys.PREFLIGHT_STATUS, "FAILED")
     if status == "OK":
@@ -36,7 +38,7 @@ def route_after_preflight_guard(state: FlowState) -> Literal["ask_preflight_guar
         state.get(f"{name}_check", False) or state.get(f"{name}_manual_only", False)
         for name in ("windows_path", "encoding")
     )
-    stuck = manual_only or state.get("preflight_no_progress", False)
+    stuck = is_read_only() or manual_only or state.get("preflight_no_progress", False)
     return "level1_session" if stuck else "ask_preflight_guard_fix"
 
 

@@ -3,7 +3,7 @@
 > **The Universal, Model-Agnostic Zero-Debt SDLC Automation Framework**
 > *Automate the entire software engineering lifecycle — from task planning to merged PR — with continuous technical debt auto-remediation across any AI model, IDE, terminal, or CI/CD pipeline.*
 
-**Version:** 2.7.1 | **Last Updated:** 2026-12-24
+**Version:** 2.7.2 | **Last Updated:** 2026-12-24
 
 [![Version](https://img.shields.io/badge/Version-2.1.1-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-green)](https://python.org)
@@ -391,7 +391,8 @@ python scripts/cli.py run "Fix authentication timeout bug in token validator"
 python scripts/3-level-flow.py --invoked-by=run-pipeline \
   --message="Implement tenant isolation middleware"
 
-# 3. Plan & Decompose only (read-only planning, changes nothing)
+# 3. Plan & Decompose only (read-only planning: no issue, branch, commit or project file
+#    change, with or without --dry-run; session logs still go under your home directory)
 python scripts/3-level-flow.py --invoked-by=plan \
   --message="Design payment reconciliation service"
 

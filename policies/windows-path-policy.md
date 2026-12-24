@@ -79,6 +79,7 @@ Each is reported with file, line and reason. A program may depend on the exact c
 ## 4. Recovery Loop & Bounds
 
 - **Retry Budget:** `MAX_PREFLIGHT_ATTEMPTS = 3` (enforced in graph routing / `ask_preflight_guard_fix`).
+- **Read-only plan run:** with `--invoked-by=plan` the check reports but never offers or applies the auto-fix; the run lists the files and continues to Level 1.
 - **Interactive Resolution:** interactive terminals offer `[auto-fix/skip]`.
 - **Non-Interactive Default:** `auto-fix` when `sys.stdin.isatty() == False`.
 - **Unfixed problems:** before Level 1, a run with a terminal asks to continue or abort (unless the person already chose skip). A headless run continues with a list of the files, or stops with exit code 1 when `SDLC_STRICT_PREFLIGHT=1`.

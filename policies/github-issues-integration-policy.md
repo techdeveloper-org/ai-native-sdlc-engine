@@ -22,6 +22,14 @@ The Level 3 Execution System creates semantic GitHub Issues that aggregates all 
 
 ---
 
+## Failure Reporting and Read-Only Runs
+
+- A failed issue or branch creation is reported as `ERROR` with the reason (`step2_error`,
+  `step3_error`). It does not stop the run.
+- A plan run (`--invoked-by=plan`) or a dry run creates no GitHub issue, Jira ticket or branch.
+
+---
+
 ## Policy Scope
 
 **Applies to:** Level 3: Execution System, Step 3.2 (Task Breakdown) and Step 3.11 (Git Auto-Commit)
