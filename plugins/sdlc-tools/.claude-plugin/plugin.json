@@ -1,6 +1,6 @@
 {
   "name": "sdlc-tools",
-  "version": "2.7.0",
+  "version": "2.7.1",
   "description": "Pre-flight checks and fixes, project impact analysis and skill search for Claude Code. Runs on your own session: no API key, no extra model calls.",
   "author": {
     "name": "techdeveloper-org"

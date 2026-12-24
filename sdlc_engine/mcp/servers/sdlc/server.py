@@ -61,7 +61,7 @@ def _summary(state: dict) -> dict:
         state: State after the checks.
 
     Returns:
-        dict: One entry per check.
+        dict: One entry per check, with any warnings even when it passed.
     """
     report = {}
     for name in _CHECKS:
@@ -71,6 +71,10 @@ def _summary(state: dict) -> dict:
             entry["auto_fixable"] = not state.get(f"{name}_manual_only", False)
             keys = [k for k in state if k.startswith(name) and k.endswith("_files") and state[k]]
             entry["files"] = sorted({str(item) for key in keys for item in state[key]})[:_MAX_ITEMS]
+        warned = state.get(f"{name}_warnings")
+        if warned:
+            entry["warnings"] = warned[:_MAX_ITEMS]
+            entry["warning_count"] = len(warned)
         report[name] = entry
     return report
 

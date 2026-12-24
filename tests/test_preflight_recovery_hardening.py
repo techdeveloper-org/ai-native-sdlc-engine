@@ -65,7 +65,6 @@ def drive_code_literal(variable_name: str, *parts: str) -> str:
 class TestStandaloneExecutionValidation:
     """Verification for auto-fix execution without session_id or backup manager."""
 
-    @pytest.mark.usefixtures("as_windows")
     def test_standalone_valid_file_path_violation_auto_fixed_and_compiled_without_session(self, tmp_path: Path) -> None:
         """Verify that a valid file with path violations is fixed and verified with compile() when session_id is None."""
         target_file = tmp_path / "valid_module.py"
@@ -92,7 +91,6 @@ class TestStandaloneExecutionValidation:
         assert (SEP + SEP) not in new_content
         compile(new_content, str(target_file), "exec")
 
-    @pytest.mark.usefixtures("as_windows")
     def test_standalone_syntax_error_triggers_fail_closed_rollback_without_session(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -127,7 +125,6 @@ class TestStandaloneExecutionValidation:
         )
         assert target_file.read_text(encoding="utf-8") == original_content
 
-    @pytest.mark.usefixtures("as_windows")
     def test_standalone_multiple_violating_files_handled_independently(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -226,10 +223,10 @@ class TestStateLifecycleTransitions:
         assert updates["windows_path_check_error"] is None
         assert updates["windows_path_violating_files"] == []
 
-    def test_non_windows_platform_skip_cleanly_initializes_all_keys(
+    def test_non_windows_platform_clean_project_initializes_all_keys(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Verify that non-Windows environments cleanly initialize all guard state keys to valid pass states."""
+        """Verify that a clean project on a non-Windows platform resets all guard state keys to pass states."""
         monkeypatch.setattr(sys, "platform", "linux")
 
         state = {
@@ -375,7 +372,6 @@ class TestVendorDirectoryPruning:
 class TestDocstringPreservation:
     """Verification for docstring preservation during automated code path remediation."""
 
-    @pytest.mark.usefixtures("as_windows")
     def test_auto_fix_preserves_docstring_drive_paths_while_rewriting_code_paths(self, tmp_path: Path) -> None:
         """Verify that drive paths in module and function docstrings remain untouched while code paths are converted."""
         target_file = tmp_path / "docstring_and_code.py"
@@ -436,7 +432,6 @@ class TestDocstringPreservation:
         assert result["auto_fix_complete"] is True
         assert target_file.read_text(encoding="utf-8") == source
 
-    @pytest.mark.usefixtures("as_windows")
     def test_multiline_docstring_with_mixed_escapes_preserved_exactly(self, tmp_path: Path) -> None:
         """Verify that multiline raw docstrings with special escape sequences remain byte-identical during code fix."""
         target_file = tmp_path / "multiline_docstring.py"

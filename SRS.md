@@ -1,8 +1,8 @@
 # System Requirements Analysis
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.7.0
-**Date:** 2026-12-23
+**Version:** 2.7.1
+**Date:** 2026-12-24
 **Author:** AI-Native SDLC Engine Team
 
 ---
@@ -1206,7 +1206,7 @@ User Prompt
 
 ---
 
-**Last Updated:** 2026-12-23
+**Last Updated:** 2026-12-24
 **Next Review:** 2026-06-21
 
 ---
@@ -1214,3 +1214,4 @@ User Prompt
 | 2026-12-23 | 2.5.1 | Level 0 round 2 (#365) | AC-358 and AC-363 updated: every rewrite has a backup inside the real graph; unfinished fixes are not reported as success. tests/test_level0_round2.py passes. | Done |
 | 2026-12-23 | 2.6.0 | Level 0 escalation gate (#368) | FR-368: unresolved pre-flight failures SHALL reach a person or a strict-mode stop before Level 1. Priority High, source GitHub #368. AC-368: tests/test_level0_escalation.py passes. | Done |
 | 2026-12-23 | 2.7.0 | sdlc-tools plugin (#373) | FR-373: the system SHALL offer its checks and analysis to the current Claude Code session without calling any LLM. Priority High, source GitHub #373. AC-373: tests/test_sdlc_mcp_server.py passes. | Done |
+| 2026-12-24 | 2.7.1 | Windows path check on every platform (#375) | AC-358 (Updated 2026-12-24): the path check and comment auto-fix SHALL run on every platform; forward-slash drive paths, and eaten escapes on drive letters other than C, D, E and G, SHALL only warn, and warnings SHALL be returned by check_project; a comment whose backslash may not be a separator SHALL be reported, not rewritten. tests/test_windows_path_rewrite.py, tests/test_windows_path_policy.py and tests/e2e/test_windows_path_policy_mcp.py pass. | Done |
