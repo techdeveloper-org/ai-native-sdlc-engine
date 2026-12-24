@@ -62,16 +62,6 @@ def isolated_workspace(tmp_path: Path) -> Tuple[Path, Path]:
     return proj, logs
 
 
-@pytest.fixture
-def force_windows_platform(monkeypatch):
-    """Force sys.platform to 'win32' for cross-platform deterministic test execution.
-
-    Args:
-        monkeypatch: Pytest monkeypatch fixture.
-    """
-    monkeypatch.setattr(sys, "platform", "win32")
-
-
 class TestWindowsPathDetection:
     """Positive, negative, and edge-case detection test cases for Policy #1."""
 
@@ -167,7 +157,7 @@ class TestWindowsPathDetection:
 class TestWindowsPathIntegration:
     """End-to-end integration tests for pre-flight nodes, state transitions, and auto-fix."""
 
-    def test_integration_all_preflight_checks_pass(self, isolated_workspace, force_windows_platform):
+    def test_integration_all_preflight_checks_pass(self, isolated_workspace):
         """Positive: Clean project sets preflight_status to OK in merge node."""
         proj, _ = isolated_workspace
         (proj / "app.py").write_text('P = "data/file.txt"\n', encoding="utf-8")
@@ -182,7 +172,7 @@ class TestWindowsPathIntegration:
         merge_res = preflight_guard_merge_node(state)
         assert merge_res["preflight_status"] == "OK"
 
-    def test_integration_autofix_mixed_slashes_normalized(self, isolated_workspace, force_windows_platform):
+    def test_integration_autofix_mixed_slashes_normalized(self, isolated_workspace):
         """Positive: Auto-fix normalizes mixed backslashes to pure forward slashes."""
         proj, logs = isolated_workspace
         target = proj / "mixed.py"
@@ -198,7 +188,7 @@ class TestWindowsPathIntegration:
         assert "C:/projects/core/utils/file.py" in fixed_content
         assert SEP not in fixed_content
 
-    def test_integration_multi_path_command_is_reported_not_rewritten(self, isolated_workspace, force_windows_platform):
+    def test_integration_multi_path_command_is_reported_not_rewritten(self, isolated_workspace):
         """Negative: A command holding several paths is left byte-identical and reported."""
         proj, logs = isolated_workspace
         target = proj / "multi.py"
@@ -214,15 +204,21 @@ class TestWindowsPathIntegration:
         assert result["auto_fix_complete"] is False
         assert any("multi.py:1" in err for err in result["preflight_fix_errors"])
 
-    def test_integration_non_windows_platform_skips_cleanly(self, isolated_workspace, monkeypatch):
-        """Positive: Non-Windows platform returns SKIP status without inspecting files."""
-        proj, _ = isolated_workspace
-        monkeypatch.setattr(sys, "platform", "linux")
-        state = {"project_root": str(proj)}
-        result = node_windows_path_check(state)
-        assert result["windows_path_check"] is True
+    @pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])
+    def test_integration_check_and_autofix_run_on_every_platform(self, isolated_workspace, monkeypatch, platform):
+        """Positive: The path check and its comment fix do not depend on the operating system."""
+        proj, logs = isolated_workspace
+        monkeypatch.setattr(sys, "platform", platform)
+        target = proj / "app.py"
+        target.write_text(f"# see {make_drive_path('tmp')} for details\n", encoding="utf-8")
+        state = {"project_root": str(proj), "backup_base_dir": str(logs), "encoding_check": True}
 
-    def test_integration_merge_captures_windows_path_error(self, isolated_workspace, force_windows_platform):
+        state.update(node_windows_path_check(state))
+        assert state["windows_path_check"] is False
+        fix_preflight_guard_issues(state)
+        assert target.read_text(encoding="utf-8") == "# see C:/tmp for details\n"
+
+    def test_integration_merge_captures_windows_path_error(self, isolated_workspace):
         """Negative: Failed windows path check sets preflight_status to FAILED with error message."""
         state = {
             "unicode_check": True,
@@ -234,7 +230,7 @@ class TestWindowsPathIntegration:
         assert merge_res["preflight_status"] == "FAILED"
         assert any("Windows path check failed" in err for err in merge_res.get("errors", []))
 
-    def test_integration_vendor_directories_isolated(self, isolated_workspace, force_windows_platform):
+    def test_integration_vendor_directories_isolated(self, isolated_workspace):
         """Edge-Case: Files inside vendor directories are untouched by detection and auto-fix."""
         proj, logs = isolated_workspace
         venv_dir = proj / ".venv" / "lib"
@@ -256,7 +252,7 @@ class TestWindowsPathIntegration:
         fix_preflight_guard_issues(state)
         assert venv_file.read_text(encoding="utf-8") == dirty_content
 
-    def test_integration_escaped_string_no_double_slash(self, isolated_workspace, force_windows_platform):
+    def test_integration_escaped_string_no_double_slash(self, isolated_workspace):
         """Integration: Escaped backslashes (C:\\\\Projects) normalize to C:/Projects, never C://."""
         proj, _ = isolated_workspace
         target = proj / "escaped.py"
@@ -276,7 +272,7 @@ class TestWindowsPathIntegration:
         assert "C:/Projects/core" in fixed_content
         assert "C://" not in fixed_content
 
-    def test_integration_autofix_chained_with_external_project_root(self, isolated_workspace, force_windows_platform):
+    def test_integration_autofix_chained_with_external_project_root(self, isolated_workspace):
         """Positive: Verifies end-to-end chaining of node_windows_path_check and fix_preflight_guard_issues
         when project_root is an external directory differing from os.getcwd()."""
         proj, logs = isolated_workspace
@@ -305,7 +301,7 @@ class TestWindowsPathIntegration:
         assert "C:/opt/repo" in fixed_content
         assert SEP not in fixed_content
 
-    def test_integration_autofix_path_with_parentheses_x86(self, isolated_workspace, force_windows_platform):
+    def test_integration_autofix_path_with_parentheses_x86(self, isolated_workspace):
         """Edge-Case: Paths containing parentheses such as Program Files (x86) normalize fully without truncation."""
         proj, logs = isolated_workspace
         target = proj / "x86_app.py"
@@ -324,7 +320,7 @@ class TestWindowsPathIntegration:
         assert "C:/Program Files (x86)/VendorApp/bin/tool.exe" in content
         assert SEP not in content
 
-    def test_integration_autofix_single_char_directory(self, isolated_workspace, force_windows_platform):
+    def test_integration_autofix_single_char_directory(self, isolated_workspace):
         """Edge-Case: Single character directory paths (e.g. C:\\a\\file.py) are normalized without skipping."""
         proj, logs = isolated_workspace
         target = proj / "single_dir.py"
@@ -354,7 +350,7 @@ class TestWindowsPathIntegration:
         assert "Mixed.Py" in names
 
     def test_integration_runtime_verifier_preflight_to_level1_transition(
-        self, isolated_workspace, force_windows_platform
+        self, isolated_workspace
     ):
         """Invariant: Successful preflight merge satisfies RuntimeVerifier transition precondition."""
         from sdlc_engine.quality.runtime_verification.verifier import RuntimeVerifier
@@ -379,7 +375,7 @@ class TestWindowsPathIntegration:
 class TestWindowsPathSecurityAndRollback:
     """Security, transactional backup, atomic locking, and rollback invariants."""
 
-    def test_security_backup_created_before_modification(self, isolated_workspace, force_windows_platform):
+    def test_security_backup_created_before_modification(self, isolated_workspace):
         """Positive: BackupManager creates byte-for-byte exact backup prior to modification."""
         proj, logs = isolated_workspace
         target = proj / "service.py"
@@ -393,7 +389,7 @@ class TestWindowsPathSecurityAndRollback:
         assert len(backups) == 1
         assert backups[0].read_text(encoding="utf-8") == original_content
 
-    def test_security_unified_diff_generated(self, isolated_workspace, force_windows_platform):
+    def test_security_unified_diff_generated(self, isolated_workspace):
         """Positive: BackupManager generates unified diff file on modified file."""
         proj, logs = isolated_workspace
         target = proj / "config.py"
@@ -437,7 +433,7 @@ class TestWindowsPathSecurityAndRollback:
         assert len(backups) == 1
         assert "app.config.prod_" in backups[0].name
 
-    def test_security_syntax_corruption_triggers_rollback(self, isolated_workspace, force_windows_platform):
+    def test_security_syntax_corruption_triggers_rollback(self, isolated_workspace):
         """Negative: Syntax corruption during modification triggers automatic rollback from backup."""
         proj, logs = isolated_workspace
         target = proj / "broken.py"
@@ -453,7 +449,7 @@ class TestWindowsPathSecurityAndRollback:
         assert bm.restore_file(str(target), "Level 0") is True
         assert target.read_text(encoding="utf-8") == original_content
 
-    def test_security_read_only_file_handled_safely(self, isolated_workspace, force_windows_platform):
+    def test_security_read_only_file_handled_safely(self, isolated_workspace):
         """Edge-Case: Read-only file write error is caught safely with NTFS teardown finalizer."""
         proj, logs = isolated_workspace
         target = proj / "readonly.py"
@@ -472,7 +468,7 @@ class TestWindowsPathSecurityAndRollback:
         finally:
             os.chmod(target, stat.S_IWRITE)
 
-    def test_security_utf8_bom_file_handled_cleanly(self, isolated_workspace, force_windows_platform):
+    def test_security_utf8_bom_file_handled_cleanly(self, isolated_workspace):
         """Edge-Case: File with UTF-8 BOM is parsed without raising UnicodeDecodeError."""
         proj, _ = isolated_workspace
         target = proj / "bom.py"
@@ -484,7 +480,7 @@ class TestWindowsPathSecurityAndRollback:
         assert result["windows_path_check"] is True
 
     def test_security_fail_closed_backup_aborts_modification(
-        self, isolated_workspace, force_windows_platform, monkeypatch
+        self, isolated_workspace, monkeypatch
     ):
         """Security: Fail-closed invariant - if backup_file returns False, file modification is aborted."""
         proj, logs = isolated_workspace
@@ -507,7 +503,7 @@ class TestWindowsPathSecurityAndRollback:
         assert any("Backup failed" in err for err in res.get("preflight_fix_errors", []))
         assert target.read_text(encoding="utf-8") == original_content
 
-    def test_security_clean_files_not_backed_up(self, isolated_workspace, force_windows_platform):
+    def test_security_clean_files_not_backed_up(self, isolated_workspace):
         """Security: Clean files do not trigger backup creation, eliminating backup amplification DoS."""
         proj, logs = isolated_workspace
         for i in range(5):

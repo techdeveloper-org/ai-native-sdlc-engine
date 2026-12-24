@@ -1,19 +1,19 @@
 # Windows Path Validation Policy (Level 0 Pre-Flight Guard)
 
-**Version:** 3.0.0
+**Version:** 3.1.0
 **Priority:** HIGH
 **Status:** ACTIVE
 **Stage:** Level 0 (Pre-Flight Sanity Guard, T = 0)
-**Graph Node:** `preflight_guard_windows` -> `preflight_guard_merge`
-**Scope:** Windows only (`sys.platform == 'win32'`)
+**Graph Node:** `preflight_guard_windows` -> `preflight_guard_encoding` -> `preflight_guard_unicode` -> `preflight_guard_merge`
+**Scope:** every platform (Linux, macOS, Windows, CI)
 
 ---
 
 ## 1. Purpose & Architectural Invariants
 
-Hardcoded Windows-style paths (`C:\Users\...`, `D:\projects\...`) in Python source files cause cross-platform execution failures on Linux/macOS and in containerized CI/CD pipelines. This policy mandates:
-1. Pure forward slashes (`/`) or `pathlib.Path` / `os.path.join` across all project Python source files.
-2. Complete absence of drive-letter backslash strings in executable code.
+Hardcoded Windows-style paths (`C:\Users\...`, `D:\projects\...`) in Python source files cause cross-platform execution failures on Linux/macOS and in containerized CI/CD pipelines. This policy requires:
+1. Forward slashes (`/`) or `pathlib.Path` / `os.path.join` across all project Python source files.
+2. No drive-letter backslash paths in code or comments. Drive paths written with forward slashes (`C:/...`) are warnings.
 3. Strict preservation of Python escape sequences (`\n`, `\t`, `\r`, etc.) and docstring examples.
 4. Fail-closed, non-destructive file operations with atomic rollback guarantees.
 
@@ -21,7 +21,7 @@ Hardcoded Windows-style paths (`C:\Users\...`, `D:\projects\...`) in Python sour
 
 ## 2. Detection Engine Architecture
 
-Detection and auto-fix share one analyser, `sdlc_engine/security/path_scan.py`, so they cannot disagree. The scan covers up to **5000 project Python files**; if there are more, the check **fails** and says so rather than passing unchecked files.
+Detection and auto-fix share one analyser, `sdlc_engine/security/path_scan.py`, so they cannot disagree. The scan covers up to **5000 project Python files**; if there are more, the check **fails** and its error says so, also when it lists violations, rather than passing unchecked files.
 
 ### 2.1 Vendor Directory Exclusion
 19 vendor, virtual environment, session and cache directories are ignored: `.venv`, `venv`, `env`, `node_modules`, `site-packages`, `.git`, `__pycache__`, `dist`, `build`, `.tox`, `.mypy_cache`, `.pytest_cache`, `.eggs`, `sessions`, `.sdlc`, `.claude`, `.gemini`, `.ruff_cache`, `.hypothesis`, and `*.egg-info`.
@@ -34,7 +34,12 @@ Detection and auto-fix share one analyser, `sdlc_engine/security/path_scan.py`, 
 ### 2.3 Is It a Path?
 A candidate is a drive letter, colon and backslash not preceded by a letter, digit, `_`, `?`, `\` or `/` (so UNC, `\\?\` and URL forms are exempt). It is ignored when it is an escape or label (`f:\n`), a lowercase drive with nothing after it (`y:\`), followed by a space or a regex class with a quantifier, or when the first segment has no letter or digit.
 
-### 2.4 Exemptions
+A non-raw literal whose backslash became a control character (`\t`, `\n`, `\b`, ...) is reported when the value starts with a drive letter and colon followed by it: for `C`, `D`, `E` and `G` before any non-space character; for every other letter only when the rest starts with a lowercase letter, digit or `_`, is at least two characters long and has no space before the next separator. So `Note:\n`, `Q:\nWhat is it?` and `x:\ty` are not paths.
+
+### 2.4 Forward-Slash Drive Paths
+A drive letter followed by `:/` in a string or comment is logged as a warning with file and line. It never fails the check and is never rewritten. URLs such as `file:///C:/...`, docstrings and `path-ok` lines are not warned about.
+
+### 2.5 Exemptions
 - A `path-ok` comment on any line of the literal.
 - Test files (`tests/`, `test/`, `test_*.py`, `*_test.py`, `conftest.py`): findings only warn and are never rewritten.
 
@@ -45,16 +50,16 @@ A candidate is a drive letter, colon and backslash not preceded by a letter, dig
 **Invariant:** the auto-fix never changes a code string. Only comments are rewritten, and the syntax tree must be identical afterwards.
 
 ### 3.1 Converted
-Comments whose text from the drive letter onwards is one path.
+Comments in which every backslash from the drive letter onwards is a path separator. Only those backslashes become `/`; the words before and after the path are kept, so `# see C:\tmp for details` becomes `# see C:/tmp for details`.
 
 ### 3.2 Reported for a Manual Fix
-Every path in a code string (`str`, `bytes` or f-string), comments that mix a path with other text (including any comment where a directory holds a space outside a well-known Windows folder name such as `Program Files`, or a punctuated name followed by a one-letter escape such as `\t`), unparseable files and non-UTF-8 files. Each is reported with file, line and reason. A program may depend on the exact characters of a string in ways no static analysis can rule out (even `open(p).name` returns them), so these are for a person to change.
+Every path in a code string (`str`, `bytes` or f-string), comments where the text from the drive letter onwards may hold a backslash that is not a separator, or a second path (a `< > : " | ? *` character, a tab or other control character, a space before a backslash, regular-expression syntax, a directory holding a space outside a well-known Windows folder name such as `Program Files`, or a punctuated name followed by a one-letter escape such as `\t`), unparseable files and non-UTF-8 files. Each is reported with file, line and reason. A program may depend on the exact characters of a string in ways no static analysis can rule out (even `open(p).name` returns them), so these are for a person to change.
 
 ### 3.3 Safety Steps
 1. Fail-closed backup before any write, only for files that will change.
 2. Splice the new text into the original bytes; the BOM and line endings are preserved.
-3. Verify that the syntax tree differs from the original only in the converted values, then `compile()`. On failure nothing is written.
-4. Atomic writeback through a temporary sibling file and `os.replace`.
+3. Verify that the syntax tree is identical to the original, then `compile()`. On failure nothing is written.
+4. Atomic writeback through a temporary sibling file and `os.replace`; file permissions are kept.
 5. On post-write validation failure, restore from backup.
 
 ---
@@ -76,8 +81,8 @@ Every path in a code string (`str`, `bytes` or f-string), comments that mix a pa
 
 | Field | Type | Description |
 |:---|:---|:---|
-| `windows_path_check` | `bool` | `True` if no backslash paths exist or on non-Windows; `False` if detected |
-| `windows_path_check_error` | `Optional[str]` | Truncated error message containing first 2 problem files, e.g. `Backslash paths found: app.py, utils.py` (None on pass) |
+| `windows_path_check` | `bool` | `True` if no backslash paths exist or `project_root` is not a directory; `False` if detected, if the scan was truncated or if it failed |
+| `windows_path_check_error` | `Optional[str]` | Truncated error message containing first 2 problem files, e.g. `Backslash paths found: app.py, utils.py`, followed by the truncation notice when more than 5000 files exist (None on pass) |
 | `windows_path_violating_files` | `List[str]` | Relative paths of non-test project files with Windows drive paths, plus files that could not be read (POSIX forward slashes, [] on pass) |
 | `preflight_status` | `str` | `"OK"` (all checks passed) or `"FAILED"` (triggering recovery) |
 | `preflight_guard_errors` | `List[str]` | Errors encountered across pre-flight guard checks and recovery ([] on all checks pass) |

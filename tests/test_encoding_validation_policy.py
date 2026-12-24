@@ -547,7 +547,6 @@ class TestPreflightRecoveryLifecycleAndCoordination:
         assert res["preflight_fatal_failure"] is True
         assert res["preflight_max_attempts_reached"] is True
 
-    @pytest.mark.usefixtures("as_windows")
     def test_mixed_violation_coordinated_recovery(self, tmp_path: Path) -> None:
         """Verify coordinated remediation across Windows path backslashes and UTF-8 BOM headers."""
         session_id = "test-coordinated-recovery-001"

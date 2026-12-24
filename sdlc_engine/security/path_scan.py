@@ -2,7 +2,8 @@
 
 Detection and fixing share this module so they cannot disagree. Only comments
 are rewritten. A path in a code string is reported and never changed, because no
-static analysis can prove that a program does not depend on its characters.
+static analysis can prove that a program does not depend on its characters. A
+drive path written with forward slashes is only worth a warning.
 
 Drive paths are never spelled out literally in this module, because the module
 is scanned by its own rule.
@@ -37,7 +38,12 @@ _SPACED_FOLDERS = frozenset(
     }
 )
 _SECOND_ITEM = re.compile(r"\s\\")
-_EATEN_ESCAPE = re.compile(r"^[CcDdEeGg]:[\t\n\r\x08\x0b\x0c](?=\S)")
+_EATEN = r"\x07\t\n\r\x08\x0b\x0c"
+_EATEN_ESCAPE = re.compile(
+    rf"^(?:[CcDdEeGg]:[{_EATEN}](?=\S)"
+    rf"|[A-Za-z]:[{_EATEN}][a-z0-9_][\w.\-]+(?:[\\/{_EATEN}][\w.\- ]*)*\Z)"
+)
+_SLASH_DRIVE = re.compile(r"""(?<![A-Za-z0-9_\\?/%])(?:[A-Za-z]:/(?=[\w.$~%{])|[A-Z]:/(?![^\s"']))""")
 _DOUBLED_REGEX = re.compile(r"\\[dDsSwWbBAZ]|[$^]")
 _MARKER = re.compile(r"(?<![\w-])" + ALLOW_MARKER + r"(?![\w-])")
 _FORBIDDEN = re.compile(r'[<>:"|?*]')
@@ -296,6 +302,44 @@ def _analyze_tree(tree: ast.AST, source: str) -> List[Finding]:
         findings.append(Finding(row, "comment", True, "", span, text))
 
     return sorted(findings, key=lambda f: (f.line, f.span))
+
+
+def forward_slash_lines(source: str) -> List[int]:
+    """Find the drive paths written with forward slashes.
+
+    They work on Windows but not elsewhere, so they are warnings and never fail
+    the check. Docstrings and ``path-ok`` lines are ignored.
+
+    Args:
+        source: Python source without a byte order mark.
+
+    Returns:
+        List[int]: Line numbers in order.
+    """
+    if ":/" not in source:
+        return []
+    comments = _comments(source)
+    allowed = {tok.start[0] for tok in comments if _MARKER.search(tok.string)}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            tree = ast.parse(source)
+        except (SyntaxError, ValueError, RecursionError):
+            return [
+                number
+                for number, line in enumerate(source.splitlines(), 1)
+                if _SLASH_DRIVE.search(line) and not _MARKER.search(line.partition("#")[2])
+            ]
+
+    found = {tok.start[0] for tok in comments if tok.start[0] not in allowed and _SLASH_DRIVE.search(tok.string)}
+    docstrings = _docstring_nodes(tree)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Constant) or not isinstance(node.value, (str, bytes)) or id(node) in docstrings:
+            continue
+        value = node.value.decode("latin-1") if isinstance(node.value, bytes) else node.value
+        if _SLASH_DRIVE.search(value) and not allowed.intersection(range(node.lineno, node.end_lineno + 1)):
+            found.add(node.lineno)
+    return sorted(found)
 
 
 def rewrite_source(source: str) -> Tuple[str, List[Finding], List[Finding]]:
