@@ -25,6 +25,18 @@ _PASSED_ON = ("SYSTEMROOT", "TEMP", "TMP")
 _OPEN, _CLOSE, _APOSTROPHE, _ZWSP = chr(0x201C), chr(0x201D), chr(0x2019), chr(0x200B)
 _BOM = bytes((0xEF, 0xBB, 0xBF))
 _NOTE = "Typographic quote on a line with an unterminated string: {}:{}"
+_LIMIT = "on the line Python reports"
+_MERGE_KEYS_SCRIPT = """
+import json, sys
+from sdlc_engine.pipeline.orchestrator import create_flow_graph, create_initial_state
+
+state = create_initial_state(project_root=sys.argv[1], user_message="x")
+config = {"configurable": {"thread_id": "merge-keys"}}
+for chunk in create_flow_graph(hook_mode=True).stream(state, config, stream_mode="updates"):
+    if "preflight_guard_merge" in chunk:
+        print("MERGE_KEYS " + json.dumps(sorted(chunk["preflight_guard_merge"])))
+        break
+"""
 
 
 def _env(home: Path) -> dict:
@@ -82,19 +94,20 @@ def _call(home: Path, project: Path, *tools: str) -> list:
     return asyncio.run(asyncio.wait_for(session_calls(), 90))
 
 
-def _plan(home: Path, library: Path, project: Path) -> subprocess.CompletedProcess:
-    """Run a read-only plan through the compiled graph in strict pre-flight mode.
+def _plan(home: Path, library: Path, project: Path, strict: str = "1") -> subprocess.CompletedProcess:
+    """Run a read-only plan through the compiled graph.
 
     Args:
         home: Home folder for the process.
         library: Stand-in global library.
         project: Project the pipeline works on.
+        strict: Value of ``SDLC_STRICT_PREFLIGHT``.
 
     Returns:
         subprocess.CompletedProcess: Finished run.
     """
     env = _env(home)
-    env.update(CLAUDE_GLOBAL_LIB_PATH=str(library), CLAUDE_HOOK_MODE="0", SDLC_STRICT_PREFLIGHT="1")
+    env.update(CLAUDE_GLOBAL_LIB_PATH=str(library), CLAUDE_HOOK_MODE="0", SDLC_STRICT_PREFLIGHT=strict)
     argv = [sys.executable, str(_FLOW), "--invoked-by=plan", "--message=Add a report", f"--project={project}"]
     return subprocess.run(
         argv,
@@ -201,3 +214,93 @@ def test_strict_run_continues_on_the_warning_and_stops_on_a_violation(folders: t
     done = _plan(home, library, project)
     assert done.returncode == 1, done.stderr[-4000:]
     assert "Encoding check failed" in done.stderr
+
+
+def _line_with(path: str, marker: str) -> str:
+    """Return the one line of a repository document that holds a marker.
+
+    Args:
+        path: Document, relative to the repository root.
+        marker: Text that identifies the line.
+
+    Returns:
+        str: The line.
+    """
+    found = [line for line in (_ROOT / path).read_text(encoding="utf-8").splitlines() if marker in line]
+    assert len(found) == 1, found
+    return found[0]
+
+
+def test_only_the_reported_line_is_inspected_and_the_documents_say_so(folders: tuple) -> None:
+    """A quote below the line Python reports gives no warning, as documented.
+
+    Args:
+        folders: Home, library and project folders.
+    """
+    home, _, project = folders
+    _write(
+        project,
+        {
+            "triple.py": 'a = """first\nsecond' + _CLOSE + '""\n',
+            "docstring.py": 'def f():\n    """Summary.\n\n    ' + _CLOSE * 3 + "\n",
+            "continued.py": 'b = "first \\\nsecond' + _CLOSE + "\n",
+        },
+    )
+    assert _call(home, project, "check_project")[0]["encoding"] == {"ok": True}
+
+    _write(project, {"opening.py": 'c = """it' + _APOSTROPHE + "s\nnever closed\n"})
+    entry = _call(home, project, "check_project")[0]["encoding"]
+    assert entry["ok"] is True
+    assert entry["warnings"] == [_NOTE.format("opening.py", 1)]
+
+    assert _LIMIT in _line_with("README.md", "gets a warning with file and line")
+    assert _LIMIT in _line_with("CHANGELOG.md", "only closes a straight-quoted string")
+
+
+def test_an_unfixable_finding_stops_only_a_strict_run_and_the_readme_says_so(folders: tuple) -> None:
+    """A non-UTF-8 file is reported by default and stops the run only when strict.
+
+    Args:
+        folders: Home, library and project folders.
+    """
+    home, library, project = folders
+    (project / "legacy.py").write_bytes(b"x = 'caf" + bytes((0xE9,)) + b"'\n")
+    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+
+    done = _plan(home, library, project, strict="0")
+    assert done.returncode == 0, done.stderr[-4000:]
+    assert "Encoding check failed" in done.stderr
+
+    done = _plan(home, library, project)
+    assert done.returncode == 1, done.stderr[-4000:]
+
+    assert "reported" in _line_with("README.md", "| **Stage 0 (Level 0)** |")
+    assert "or the findings reported" in _line_with("README.md", "Environment verified")
+
+
+def test_policy_names_every_key_the_merge_node_sets(folders: tuple) -> None:
+    """The compiled graph's merge node sets only keys the policy lists.
+
+    Args:
+        folders: Home, library and project folders.
+    """
+    home, _, project = folders
+    (project / "legacy.py").write_bytes(b"x = '" + bytes((0xE9,)) + b"'\n")
+    done = subprocess.run(
+        [sys.executable, "-c", _MERGE_KEYS_SCRIPT, str(project)],
+        cwd=home,
+        env=_env(home),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=150,
+        stdin=subprocess.DEVNULL,
+    )
+    marked = [line for line in done.stdout.splitlines() if line.startswith("MERGE_KEYS ")]
+    assert marked, done.stderr[-4000:]
+    keys = json.loads(marked[0].split(" ", 1)[1])
+
+    bullet = _line_with("policies/encoding-validation-policy.md", "**State Synchronization:**")
+    described = bullet.split("`preflight_guard_merge_node`", 1)[1]
+    assert [key for key in keys if f"`{key}`" not in described] == []
+    assert "encoding_check" not in keys

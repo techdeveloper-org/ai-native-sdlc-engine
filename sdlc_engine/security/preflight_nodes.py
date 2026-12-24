@@ -155,8 +155,8 @@ def node_encoding_validation(state: FlowState) -> dict:
     Applies version 3.0.0 of the Encoding Validation & Strict UTF-8 Integrity
     Policy: UTF-8 decoding, no Byte Order Mark, no null bytes and no character
     that stops a file compiling. Strings and comments are left alone. A
-    typographic quote on a line with an unterminated string is listed in
-    ``encoding_warnings`` and never fails the check.
+    typographic quote on the line Python reports for an unterminated string is
+    listed in ``encoding_warnings`` and never fails the check.
 
     Args:
         state: FlowState containing session and project context.

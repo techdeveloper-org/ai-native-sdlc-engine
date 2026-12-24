@@ -164,7 +164,7 @@ The table below provides a high-level summary of the 11 execution stages, their 
 
 | Stage & Level | Phase Scope | Governing Policies | Enforced Gates & Exit Invariants |
 |:---|:---|:---|:---|
-| **Stage 0 (Level 0)** | Pre-Flight Sanitization | Policies 1–6 (Path, UTF-8, Unicode, Recovery, Preferences, Context) | Clean workspace, no backslash drive paths, strict UTF-8 non-BOM, docs read <= 800 lines. |
+| **Stage 0 (Level 0)** | Pre-Flight Sanitization | Policies 1–6 (Path, UTF-8, Unicode, Recovery, Preferences, Context) | Clean workspace; backslash drive paths and `.py` UTF-8/BOM findings cleared or reported; docs read <= 800 lines. |
 | **Stage 1 (Level 1)** | Context & State Sync | Policies 7–9 (Session, Budget, Compaction) | Unique session UUID, $2/task budget ceiling armed, context headroom sized. |
 | **Stage 2 (Level 2, Step 0)** | AST CallGraph Pre-Analysis | Policies 10–14 (CallGraph, CodeGraph, Patterns, Scripts, Decision Engine) | Complete blast radius mapped, circular dependencies flagged, risk score [1–25]. |
 | **Stage 3 (Level 2, Step 1)** | Planning & Model Routing | Policies 15–20 (Plan Mode, Breakdown, Models, Anti-Hallucination, Consultation, Prompt) | **BLOCKING**: Plan approved first, atomic subtasks in `task.md`, zero hallucinated APIs. |
@@ -194,7 +194,7 @@ The following sections explain the exact chronological execution order across ea
 | **5** | [`policies/user-preferences-policy.md`](policies/user-preferences-policy.md) | Transformative | Loads developer persona, language preferences (Hinglish/English), and output formatting styles. | User preference profile |
 | **6** | [`policies/context-reading-policy.md`](policies/context-reading-policy.md) | Guardrail | Mandates reading `README.md`, `SRS.md`, and `AGENTS.md` before coding, capped at 800 lines budget. | Project baseline context |
 
-* **Gate Exit Criterion**: Environment verified 100% clean, no backslash drive paths or an explicit report of them, and project baseline understood.
+* **Gate Exit Criterion**: Environment verified clean, or the findings reported (backslash drive paths and encoding findings included), and project baseline understood.
 
 #### Stage 1: Context & State Synchronization (Level 1, Steps 7–9)
 * **Chronological Position**: **Step 2 (T = 1)**. Runs after environment sanitization to provision session boundaries and spend caps.
@@ -472,7 +472,7 @@ The engine operates under **47 autonomous governance policies** housed in [`poli
 |---|---|---|
 | [`policies/security-and-secrets-policy.md`](policies/security-and-secrets-policy.md) | Enforces zero-tolerance credential hygiene (TruffleHog/Gitleaks regex, Shannon entropy $H(X) \ge 4.5$, Bayesian score $\ge 0.85$, CVSS $\ge 7.0$ CVE blocker). | Pre-commit gate detects a hardcoded Stripe live key or high-risk CVE in `pom.xml`, blocks git staging, and demands environment variables. |
 | [`policies/anti-hallucination-enforcement.md`](policies/anti-hallucination-enforcement.md) | Enforces strict grounding and verification against hallucinated packages, APIs, and paths. | If an LLM attempts to import `org.company.auth.SuperSecurity`, the AST grounding gate blocks execution and requires a package declared in `pom.xml` / `requirements.txt`. |
-| [`policies/encoding-validation-policy.md`](policies/encoding-validation-policy.md) | Checks Python `.py` files only: UTF-8 BOM, null bytes, non-UTF-8 bytes and characters that stop a file compiling. | Reports characters that stop a `.py` file compiling, when Python's error names them; strings and comments are left alone. A closing smart quote that leaves a string unterminated gets a warning with file and line. |
+| [`policies/encoding-validation-policy.md`](policies/encoding-validation-policy.md) | Checks Python `.py` files only: UTF-8 BOM, null bytes, non-UTF-8 bytes and characters that stop a file compiling. | Reports characters that stop a `.py` file compiling, when Python's error names them; strings and comments are left alone. A closing smart quote that leaves a string unterminated gets a warning with file and line when it is on the line Python reports (a quote on a later line of a multi-line string is not warned about). |
 | [`policies/windows-path-policy.md`](policies/windows-path-policy.md) | Detects and reports hardcoded Windows drive paths on every platform. | Reports `r"C:\Users\app\main.py"` in code for a manual fix; rewrites the same path in a comment to `C:/Users/app/main.py`. Code is never changed automatically and drive letters are not stripped. |
 | [`policies/context-reading-policy.md`](policies/context-reading-policy.md) | Mandatory pre-flight mandate requiring the agent to read `README.md`, `SRS.md`, and `CLAUDE.md` before coding. | Prevents an agent from rewriting a working authentication module simply because it didn't read the existing architecture spec first. |
 | [`policies/recovery-policy.md`](policies/recovery-policy.md) | Emergency Level -1 recovery ladder that executes when environment or pre-flight checks fail. | If a corrupted temporary cache or broken lockfile is detected during startup, auto-recovers the workspace to a clean state before restarting the pipeline. |
