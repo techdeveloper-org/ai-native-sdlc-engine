@@ -3,14 +3,20 @@ SDLC Engine - AI-Native Orchestration Engine.
 
 This package provides a StateGraph-based orchestration engine with parallel,
 conditional execution, quality gates, and automated software development lifecycle capabilities.
+
+Importing the package loads nothing else: subpackages, compatibility aliases and
+public exports are all imported on first use.
 """
 
+import importlib
 import sys
+from importlib.machinery import ModuleSpec
+from types import ModuleType
 from typing import Any
 
 __version__ = "2.7.0"
 
-# Bind compatibility aliases into sys.modules
+# Compatibility aliases: sdlc_engine.<alias> is the module on the right
 _SUBMODULE_MAP = {
     "orchestrator": "sdlc_engine.pipeline.orchestrator",
     "llm_call": "sdlc_engine.llm.llm_call",
@@ -58,15 +64,49 @@ _SUBMODULE_MAP = {
     "subgraph": "sdlc_engine.pipeline.subgraph",
 }
 
-for _alias, _target in _SUBMODULE_MAP.items():
-    try:
-        import importlib
 
-        _mod = importlib.import_module(_target)
-        sys.modules.setdefault(f"sdlc_engine.{_alias}", _mod)
-        globals()[_alias] = _mod
-    except Exception:
-        pass
+class _AliasFinder:
+    """Import ``sdlc_engine.<alias>`` as its canonical module, only when asked for.
+
+    Both the finder and the loader, so that the alias and the canonical name are
+    the same module object and the canonical module keeps its own ``__spec__``.
+    """
+
+    def find_spec(self, fullname: str, path: Any = None, target: Any = None) -> ModuleSpec | None:
+        """Claim the names listed in ``_SUBMODULE_MAP``.
+
+        Args:
+            fullname: Name being imported.
+            path: Parent package path, unused.
+            target: Module being reloaded, unused.
+
+        Returns:
+            ModuleSpec | None: Spec for an alias, None for any other name.
+        """
+        package, _, alias = fullname.partition(".")
+        if package != __name__ or alias not in _SUBMODULE_MAP:
+            return None
+        return ModuleSpec(fullname, self, loader_state=_SUBMODULE_MAP[alias])
+
+    def create_module(self, spec: ModuleSpec) -> None:
+        """Import the canonical module before the alias name is registered.
+
+        Args:
+            spec: Alias spec; its ``loader_state`` becomes the imported module.
+        """
+        spec.loader_state = importlib.import_module(spec.loader_state)
+
+    def exec_module(self, module: ModuleType) -> None:
+        """Register the canonical module under the alias name.
+
+        Args:
+            module: Empty placeholder the import system created for the alias.
+        """
+        sys.modules[module.__spec__.name] = module.__spec__.loader_state
+
+
+sys.meta_path[:] = [finder for finder in sys.meta_path if type(finder).__name__ != "_AliasFinder"]
+sys.meta_path.append(_AliasFinder())
 
 # Public exports catalogue - mapped to new canonical locations
 _EXPORTS = {
@@ -108,54 +148,56 @@ _LAZY_SUBMODULES = frozenset(
         "session",
         "adapters",
         "shared",
-        # Backward compatibility aliases
-        "github",
-        "github_mcp",
-        "github_operation_router",
-        "sdlc_pipeline",
-        "runtime_verification",
-        "dependency_resolver",
+        "console_bootstrap",
     }
 )
 
+# Backward compatibility names that work as attributes but not in import statements
+_ATTRIBUTE_ALIASES = {
+    "github_mcp": "sdlc_engine.integrations.github",
+    "github_operation_router": "sdlc_engine.integrations.github",
+}
+
 
 def __getattr__(name: str) -> Any:
-    """PEP 562 lazy attribute and submodule loader."""
-    import importlib
+    """PEP 562 lazy attribute and submodule loader.
 
+    Args:
+        name: Export, subpackage or compatibility alias.
+
+    Returns:
+        Any: The exported object or module.
+
+    Raises:
+        AttributeError: When the name is unknown, or an alias or export cannot be imported.
+    """
+    failure = None
     if name in _EXPORTS:
         mod_name, attr_name = _EXPORTS[name]
         try:
-            module = importlib.import_module(mod_name)
-            val = getattr(module, attr_name)
+            val = getattr(importlib.import_module(mod_name), attr_name)
             globals()[name] = val
             return val
-        except (ImportError, AttributeError):
-            pass
+        except (ImportError, AttributeError) as exc:
+            failure = exc
 
-    if name in _LAZY_SUBMODULES:
+    if name in _LAZY_SUBMODULES or name in _SUBMODULE_MAP or name in _ATTRIBUTE_ALIASES:
         try:
-            module = importlib.import_module(f"sdlc_engine.{name}")
+            module = importlib.import_module(_ATTRIBUTE_ALIASES.get(name, f"{__name__}.{name}"))
             globals()[name] = module
             return module
-        except ImportError:
-            # Fallback for aliases
-            if name == "runtime_verification":
-                module = importlib.import_module("sdlc_engine.quality.runtime_verification")
-                globals()[name] = module
-                return module
-            if name in {"github", "github_mcp", "github_operation_router"}:
-                module = importlib.import_module("sdlc_engine.integrations.github")
-                globals()[name] = module
-                return module
-            if name == "dependency_resolver":
-                module = importlib.import_module("sdlc_engine.pipeline.dependency_resolver")
-                globals()[name] = module
-                return module
-            if name == "sdlc_pipeline":
-                module = importlib.import_module("sdlc_engine.pipeline")
-                globals()[name] = module
-                return module
-            raise
+        except ImportError as exc:
+            if name in _LAZY_SUBMODULES:
+                raise
+            failure = exc
 
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}") from failure
+
+
+def __dir__() -> list[str]:
+    """List loaded names together with the ones that load on first use.
+
+    Returns:
+        list[str]: Sorted names.
+    """
+    return sorted({*globals(), *_EXPORTS, *_LAZY_SUBMODULES, *_SUBMODULE_MAP, *_ATTRIBUTE_ALIASES})
