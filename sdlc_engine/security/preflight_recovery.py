@@ -422,14 +422,14 @@ def fix_preflight_guard_issues(state: FlowState) -> dict:
 
     Attempts automated remediation for:
     1. Unicode UTF-8 output encoding reconfiguration on Windows environments.
-    2. Strict UTF-8 integrity and token cleanliness per Policy #2 (v2.1.0):
-       - Lossless UTF-8 BOM header stripping with byte-level verification.
-       - Token-constrained disruptive confusable normalization (smart quotes, NBSP,
-         zero-width spaces) restricted exclusively to executable code syntax tokens
-         while preserving string literals, docstrings, and comments byte-identical.
-       - Fail-closed backup creation prior to mutation and immediate atomic rollback
-         if AST compilation or post-fix verification scanning detects residual defects.
-       - Non-auto-fixable binary corruptions and null bytes flagged for manual developer review.
+    2. Strict UTF-8 integrity and token cleanliness per Policy #2 (v3.0.0):
+       - Leading UTF-8 BOMs are removed.
+       - A non-breaking space (U+00A0 or U+202F) that stops a file compiling is
+         replaced with a space, outside indentation and only if the file then
+         compiles. Smart quotes, zero-width and other characters are never changed.
+       - Every rewrite is backed up first, fail-closed, written atomically,
+         verified, and restored if verification fails.
+       - Null bytes and non-UTF-8 bytes are left for manual review.
     3. Windows backslash drive paths in comments converted to forward slashes, on every platform.
 
     Args:

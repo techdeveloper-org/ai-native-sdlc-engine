@@ -1,8 +1,8 @@
 # System Requirements Analysis
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.7.3
-**Date:** 2026-12-24
+**Version:** 2.7.4
+**Date:** 2026-12-25
 **Author:** AI-Native SDLC Engine Team
 
 ---
@@ -1217,3 +1217,4 @@ User Prompt
 | 2026-12-24 | 2.7.1 | Windows path check on every platform (#375) | AC-358 (Updated 2026-12-24): the path check and comment auto-fix SHALL run on every platform; forward-slash drive paths, and eaten escapes on drive letters other than C, D, E and G, SHALL only warn, and warnings SHALL be returned by check_project; a comment whose backslash may not be a separator SHALL be reported, not rewritten. tests/test_windows_path_rewrite.py, tests/test_windows_path_policy.py and tests/e2e/test_windows_path_policy_mcp.py pass. | Done |
 | 2026-12-24 | 2.7.2 | Read-only plan run and truthful step status (#379) | AC (Updated 2026-12-24): a `plan` run SHALL create no issue, ticket, branch or commit and SHALL write nothing into the project, with or without --dry-run; a failed issue or branch creation SHALL be reported as ERROR with its reason. tests/e2e/test_plan_is_read_only.py passes. | Done |
 | 2026-12-24 | 2.7.3 | Faster sdlc-tools server start (#377) | AC-373 (Updated 2026-12-24): starting the sdlc MCP server and calling its tools SHALL NOT load the pipeline, the LLM client, langgraph or anthropic; every compatibility alias SHALL still import, and the dry-run guard SHALL hold whichever module is imported first. No start time is promised: a first start downloads the dependencies. tests/test_lazy_package_imports.py, tests/e2e/test_mcp_lazy_startup.py and tests/e2e/test_import_order_keeps_dry_run.py pass. | Done |
+| 2026-12-25 | 2.7.4 | Encoding policy matches behaviour (#381) | AC-363 (Updated 2026-12-25): the encoding check SHALL cover `.py` files only; a typographic quote on the line Python reports for an unterminated string SHALL warn with file and line, SHALL NOT fail the check and SHALL NOT be rewritten. tests/e2e/test_encoding_policy.py passes. | Done |

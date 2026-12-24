@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.4] - 2026-12-25
+
+### Fixed
+- A typographic quote that only closes a straight-quoted string is now warned about, with file and line, when it is on the line Python reports (a quote on a later line of a multi-line string is not warned about). `check_project` returns the warning; the file is not rewritten and the check does not fail (#381).
+- The README and the encoding policy now say what the check does: `.py` files only, warning by default, and `encoding_check` set by the encoding node. The README Stage 0 gate now reads clean or reported (#381).
+- Corrected stale docstrings and a comment on the Level 0 node order (#381).
+
+---
+
 ## [2.7.3] - 2026-12-24
 
 ### Changed
