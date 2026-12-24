@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Auto-fix diffs no longer overwrite each other: the file name now holds the file stem, microseconds and a random suffix (#385).
 - A session log folder that cannot be created no longer crashes Level 0; the run warns and rewrites nothing (#385).
 - The recovery prompt says that an unrecognised answer or end of input selects auto-fix, and warns when it does (#385).
-- The recovery policy says what Ctrl-C does at the Level 0 prompts of `3-level-flow.py`: on Linux and macOS it ends the run with exit code 0 and nothing is fixed; on a Windows console the prompt stays open, the next answer is still obeyed and the run exits 0 afterwards (#385).
+- The recovery policy says what Ctrl-C does at the Level 0 prompts of `3-level-flow.py`: on Linux it ends the run with exit code 0 and nothing is fixed, on some systems only once Enter is pressed; on a Windows console the prompt stays open, the next answer is still obeyed and the run exits 0 afterwards (#385).
 - The recovery policy and README now describe Level 0 recovery as it runs, including that `--dry-run` does not stop its rewrites; the lockfile, crashed-run and cache recovery claims are removed (#385).
 
 ---

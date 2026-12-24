@@ -291,6 +291,11 @@ def _cli(folders: tuple, source: bytes) -> tuple:
 def _on_pty(folders: tuple, source: bytes, prompt: str, answer: Optional[str]) -> tuple:
     """Run the CLI on a pseudo-terminal and answer or interrupt one prompt.
 
+    ``input()`` writes its question to stderr rather than the terminal when
+    ``readline`` is not loaded, so both streams are watched. After SIGINT some
+    C libraries keep the process until the blocked read returns, so a run that
+    has reported the signal and is still alive is given an Enter.
+
     Args:
         folders: Home and project folders.
         source: Content of the project file.
@@ -316,6 +321,7 @@ def _on_pty(folders: tuple, source: bytes, prompt: str, answer: Optional[str]) -
         )
         os.close(slave)
         answered = False
+        nudge_at = None
         try:
             while child.poll() is None:
                 assert time.monotonic() < deadline, screen[-2000:]
@@ -324,13 +330,17 @@ def _on_pty(folders: tuple, source: bytes, prompt: str, answer: Optional[str]) -
                         screen += os.read(master, 4096)
                     except OSError:
                         time.sleep(0.2)
-                if not answered and prompt.encode() in screen:
+                if not answered and prompt.encode() in screen + log.read_bytes():
                     answered = True
                     time.sleep(1)
                     if answer is None:
                         child.send_signal(signal.SIGINT)
+                        nudge_at = time.monotonic() + 10
                     else:
                         os.write(master, answer.encode() + b"\n")
+                if nudge_at is not None and time.monotonic() > nudge_at and _SIGNAL.encode() in log.read_bytes():
+                    nudge_at = None
+                    os.write(master, b"\n")
         finally:
             child.kill()
             child.wait()

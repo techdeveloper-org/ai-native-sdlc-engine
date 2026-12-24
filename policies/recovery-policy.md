@@ -50,7 +50,7 @@ script's own; a wrapper such as `sdlc run` is interrupted too and may report ano
 
 | Platform | What Ctrl-C does |
 |----------|------------------|
-| Linux, macOS | The whole run ends at once with exit code 0. No further fix is applied and `preflight_status` is not set to `BLOCKED` |
+| Linux, macOS (checked on Linux) | The whole run ends with exit code 0 and no answer is used. No further fix is applied and `preflight_status` is not set to `BLOCKED`. On some systems (seen with Python 3.14 and glibc 2.43) the process stays after the shutdown message until Enter is pressed |
 | Windows console (checked on Python 3.13) | Nothing until the prompt is answered or the CLI's 300 second limit ends the run. The answer typed next is still obeyed, so anything but `skip` rewrites files, and at the gate `continue` carries on. The run reports the signal and exits with code 0 only after the pipeline has finished, even after `abort` |
 
 In both cases the signal handler writes a `flow-trace.json` with status `interrupted`
