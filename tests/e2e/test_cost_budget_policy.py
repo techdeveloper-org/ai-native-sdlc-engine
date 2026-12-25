@@ -26,7 +26,8 @@ import json, os, sys
 prompt = sys.stdin.buffer.read().decode("utf-8")
 with open(os.environ["FAKE_CALLS"], "a", encoding="utf-8") as handle:
     handle.write(json.dumps({"argv": sys.argv[1:], "stdin": prompt}) + chr(10))
-print("File: app.py")
+for name in os.environ["FAKE_FILES"].split(","):
+    print("File: " + name)
 print("done")
 """
 
@@ -98,7 +99,9 @@ def _left(path: Path) -> int:
     return path.read_text(encoding="utf-8").count("except:\n")
 
 
-def _run(tmp_path: Path, files: dict, review: str = "real", template: str = "Plan the task.\n") -> tuple:
+def _run(
+    tmp_path: Path, files: dict, review: str = "real", template: str = "Plan the task.\n", reported: tuple = ("app.py",)
+) -> tuple:
     """Run the full-mode graph on a fresh project, from a folder outside it.
 
     Args:
@@ -106,6 +109,7 @@ def _run(tmp_path: Path, files: dict, review: str = "real", template: str = "Pla
         files: Source text by file name.
         review: ``fail`` to make every step 5 review fail.
         template: Body of the orchestration template.
+        reported: Files the fake claude says it modified.
 
     Returns:
         tuple: Project folder, graph report and fake claude calls.
@@ -139,6 +143,7 @@ def _run(tmp_path: Path, files: dict, review: str = "real", template: str = "Pla
         CLAUDE_HOOK_MODE="0",
         LLM_PROVIDER="claude_cli",
         FAKE_CALLS=str(tmp_path / "calls.jsonl"),
+        FAKE_FILES=",".join(reported),
     )
     subprocess.run(["git", "init", "-q"], cwd=project, env=env, check=True)
     out = tmp_path / "report.json"
@@ -244,3 +249,54 @@ def test_failing_review_gives_two_iterations_in_each_of_four_passes(tmp_path: Pa
     assert [fix["iterations"] for fix in report["fixes"]] == [2, 2, 2, 2]
     assert _left(project / "app.py") == 10
     assert "app.py" in _warning(report, "left")
+
+
+def _runs(path: Path) -> str:
+    """Execute a module and return what it wrote to stderr.
+
+    Args:
+        path: Python file.
+
+    Returns:
+        str: Empty when the module ran cleanly.
+    """
+    done = subprocess.run([sys.executable, "-I", str(path)], capture_output=True, text=True, timeout=60)
+    return done.stderr if done.returncode else ""
+
+
+_REPORT_ONLY = {
+    "cred.py": 'password = "hunter22"\nprint(password)\n',
+    "late.py": 'password = "hunter22"\nimport os\nprint(os.sep, password)\n',
+    "names.py": "from os import path, sep\nprint(sep)\n",
+    "todo.py": "x = 1  # TODO: later\nprint(x)\n",
+}
+
+
+def test_edits_that_could_break_a_module_are_reported_only(tmp_path: Path) -> None:
+    """A credential with no earlier ``import os``, a multi-name import and a TODO are left alone."""
+    project, report, _ = _run(tmp_path, _REPORT_ONLY, reported=tuple(_REPORT_ONLY))
+
+    for name, source in _REPORT_ONLY.items():
+        assert (project / name).read_text(encoding="utf-8") == source, name
+        assert not (project / (name + ".bak")).exists(), name
+        assert _runs(project / name) == "", name
+    assert report["kept"]["files_changed"] == []
+    assert report["kept"]["files_with_findings_left"] == sorted(_REPORT_ONLY)
+
+
+def test_credential_and_lone_imports_are_fixed_and_the_modules_still_run(tmp_path: Path) -> None:
+    """With ``import os`` the credential is rewritten, and only unused imports are deleted."""
+    files = {
+        "cred.py": 'import os\npassword = "hunter22"\nprint(password)\n',
+        "imports.py": "import json\nimport shutil\nimport sys\nprint(sys.argv[0])\n",
+    }
+    project, report, _ = _run(tmp_path, files, reported=tuple(files))
+
+    assert (project / "cred.py").read_text(encoding="utf-8") == (
+        'import os\npassword = os.environ.get("PASSWORD", "")\nprint(password)\n'
+    )
+    assert (project / "imports.py").read_text(encoding="utf-8") == "import sys\nprint(sys.argv[0])\n"
+    for name in files:
+        assert _runs(project / name) == "", name
+    assert report["kept"]["files_changed"] == sorted(files)
+    assert report["kept"]["findings_remaining"] == 0

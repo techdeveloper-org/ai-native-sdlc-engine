@@ -49,7 +49,7 @@ Instead of external shell hooks, the engine coordinates through **Python LangGra
 
 1. **Pre-Execution Guards**:
    - `preflight_guard/nodes.py`: Intercepts inputs, strips invalid encodings, and normalizes delimiters.
-   - Evaluates budget ceilings before dispatching LLM calls.
+   - Does not evaluate budget ceilings: there is no spend cap (see `policies/cost-and-token-budget-policy.md`).
 2. **In-Flight Tool Mediation**:
    - Validates tool arguments against JSON schemas.
    - Intercepts destructive actions and enforces `policies/human-in-the-loop-escalation-policy.md`.

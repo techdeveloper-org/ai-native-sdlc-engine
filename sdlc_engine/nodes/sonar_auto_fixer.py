@@ -63,7 +63,6 @@ _TEMPLATE_RULES = {
     "python:bare-except",
     "python:unused-import",
     "python:hardcoded-credentials",
-    "python:todo-comment",
 }
 
 # Rules that need LLM guidance only (no safe auto-edit)
@@ -212,6 +211,65 @@ def plan_fixes(
 
 
 # ---------------------------------------------------------------------------
+# Edit guards
+# ---------------------------------------------------------------------------
+
+
+def _imports_os_before(source: str, line_no: int) -> bool:
+    """Tell whether a top-level statement binds ``os`` above a line.
+
+    Args:
+        source:  Full source text of a Python file.
+        line_no: 1-based line that is about to use ``os``.
+
+    Returns:
+        False when there is no such import or the file does not parse.
+    """
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return False
+    return any(
+        alias.asname is None and alias.name.split(".")[0] == "os"
+        for node in tree.body
+        if isinstance(node, ast.Import) and node.lineno < line_no
+        for alias in node.names
+    )
+
+
+def _is_lone_unused_import(source: str, line_no: int) -> bool:
+    """Tell whether a line can be deleted as an unused import.
+
+    The line must be a whole import statement of one name, not from
+    ``__future__``, and no other line may mention that name. This is checked
+    against the current text, so a line number made stale by an earlier edit
+    or an import that an earlier fix started to use is not deleted.
+
+    Args:
+        source:  Full current source text of a Python file.
+        line_no: 1-based line reported as an unused import.
+
+    Returns:
+        True when deleting the line loses no other name.
+    """
+    lines = source.splitlines()
+    if not 0 < line_no <= len(lines):
+        return False
+    try:
+        alone = ast.parse(lines[line_no - 1].strip()).body
+    except (SyntaxError, ValueError):
+        return False
+    if len(alone) != 1 or not isinstance(alone[0], (ast.Import, ast.ImportFrom)):
+        return False
+    node = alone[0]
+    if getattr(node, "module", None) == "__future__" or len(node.names) != 1 or node.names[0].name == "*":
+        return False
+    name = node.names[0].asname or node.names[0].name.split(".")[0]
+    pattern = re.compile(r"\b" + re.escape(name) + r"\b")
+    return not any(pattern.search(line) for number, line in enumerate(lines, 1) if number != line_no)
+
+
+# ---------------------------------------------------------------------------
 # 2. generate_fix_instruction
 # ---------------------------------------------------------------------------
 
@@ -223,7 +281,9 @@ def generate_fix_instruction(
     """Generate a Claude-compatible fix instruction for one finding.
 
     For a known template rule the function also supplies the exact code
-    replacement so the caller can apply it without an LLM.
+    replacement so the caller can apply it without an LLM. A credential with
+    no top-level ``import os`` above it, and an import line that is not a
+    single unused name, are left as ``llm`` findings.
 
     Args:
         finding:        A single finding dict.
@@ -248,14 +308,9 @@ def generate_fix_instruction(
     severity = str(finding.get("severity", "UNKNOWN"))
     finding_type = str(finding.get("type", "UNKNOWN"))
 
-    # Retrieve the specific source line if we have content
-    source_line = ""
-    if source_context and line_no > 0:
-        lines = source_context.splitlines()
-        if 0 < line_no <= len(lines):
-            source_line = lines[line_no - 1]
-    elif file_path and line_no > 0:
-        source_line = _read_line(file_path, line_no)
+    source = source_context or _read_source(file_path)
+    lines = source.splitlines()
+    source_line = lines[line_no - 1] if 0 < line_no <= len(lines) else ""
 
     rule_lower = rule.lower()
     fix_type = "llm"
@@ -295,9 +350,9 @@ def generate_fix_instruction(
     # unused_import  ->  remove the line
     # ------------------------------------------------------------------
     elif "unused-import" in rule_lower:
-        fix_type = "auto"
-        # Signal removal by returning an empty string sentinel
-        template_fix = ""  # empty string = delete this line
+        if _is_lone_unused_import(source, line_no):
+            fix_type = "auto"
+            template_fix = ""  # empty string = delete this line
         instruction = (
             "Remove the unused import. "
             "If the import is needed at runtime for its side-effects "
@@ -324,13 +379,12 @@ def generate_fix_instruction(
         # Extract the variable name from the source line if possible
         var_name = _extract_var_name(source_line)
         env_var = var_name.upper() if var_name else "SECRET_VALUE"
-        fix_type = "auto"
-        if source_line and var_name:
-            indent = len(source_line) - len(source_line.lstrip())
-            indent_str = source_line[:indent]
-            template_fix = indent_str + f'{var_name} = os.environ.get("{env_var}", "")'
-        else:
-            template_fix = None
+        if _imports_os_before(source, line_no):
+            fix_type = "auto"
+            if var_name:
+                indent = len(source_line) - len(source_line.lstrip())
+                indent_str = source_line[:indent]
+                template_fix = indent_str + f'{var_name} = os.environ.get("{env_var}", "")'
         instruction = (
             f"Move the hardcoded credential to an environment variable. "
             f'Replace the literal with os.environ.get("{env_var}") '
@@ -795,17 +849,14 @@ def get_fix_summary(fix_result: Dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _read_line(file_path: str, line_no: int) -> str:
-    """Read a single line from a file (1-based).  Returns empty string on error."""
+def _read_source(file_path: str) -> str:
+    """Read a whole source file.  Returns empty string on error."""
+    if not file_path:
+        return ""
     try:
-        p = Path(file_path)
-        if not p.exists():
-            return ""
-        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
-        if 0 < line_no <= len(lines):
-            return lines[line_no - 1]
-    except Exception as exc:
-        logger.debug("Could not read line %d from %s: %s", line_no, file_path, exc)
+        return Path(file_path).read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        logger.debug("Could not read %s: %s", file_path, exc)
     return ""
 
 

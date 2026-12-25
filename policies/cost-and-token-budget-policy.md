@@ -50,10 +50,21 @@ implementation step are the same text, it is sent once.
 The fixer runs after every Step 4 pass that reports modified files (not in a dry run),
 **whether or not `ENABLE_SONARQUBE` is set**.
 
-- It **rewrites your files in place** for bare `except`, unused imports, hard-coded
-  credentials and TODO comments. Beside each edited file it leaves a `.bak`, which holds
-  the text before the last edit only. A warning names the changed files.
-- `eval` and `exec` findings are never edited. They need a person or a model.
+- It **rewrites your files in place** in the three cases below. Beside each edited file
+  it leaves a `.bak`, which holds the text before the last edit only. A warning names
+  the changed files.
+  - A bare `except:` becomes `except Exception:`.
+  - An unused import is deleted only when the line is a whole import of one name, not
+    from `__future__`, and no other line of the file mentions that name. "Unused" is
+    judged within that file, so an import kept for its side effects or for other modules
+    to import (as in `__init__.py`) is deleted too, which can break them.
+  - A hard-coded credential on a `name = "..."` line is rewritten to read
+    `os.environ.get("NAME", "")`, only when a top-level `import os` stands above it.
+    The whole line is replaced, so anything else on it (a comment, a second statement)
+    is lost, which can leave the file unable to run. The value is empty until you set
+    the variable, and the old secret stays in the `.bak` file and in git history.
+- Everything else is reported and never edited, including `eval`, `exec`, TODO comments,
+  a credential with no `import os` above it, and an import of several names on one line.
 - It only rescans the files named by its first scan, so it does not go on to edit other
   files in the project.
 - **Limit:** at most 2 iterations per Step 4 pass (up to 10 findings each). A failing

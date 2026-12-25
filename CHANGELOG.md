@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Step 4 sends the orchestration prompt once when the system prompt and user message are identical (#394).
 - The auto-fixer only rescans the files its first scan reported, reads them from the project folder whatever the current directory, no longer edits `eval`/`exec` lines, and warns which files it rewrote and which still have findings (#394).
 - `step4_auto_fix_result` is a state field, so the fixer's outcome is no longer dropped (#394).
+- The auto-fixer rewrites a hard-coded credential only when a top-level `import os` stands above it; otherwise it is reported. Before, the rewrite could leave a module raising `NameError`, and reading the file from the project folder made that happen from any directory (#394).
+- The auto-fixer deletes an unused import only when the line imports that one name and nothing else in the current file mentions it. It no longer deletes other names on the same line, a line shifted into place by an earlier deletion, or the `import os` a credential rewrite has just started to use (#394).
+- The hook system and human escalation policies no longer say that budget ceilings or spend limits are enforced (#394).
 
 ## [2.7.9] - 2026-12-25
 
