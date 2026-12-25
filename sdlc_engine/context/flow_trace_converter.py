@@ -141,6 +141,7 @@ def convert_flow_state_to_trace(state: FlowState) -> Dict[str, Any]:
                 },
                 "policy_output": {
                     "context_loaded": state.get("context_loaded", False),
+                    "files_loaded": state.get("context_files_loaded") or [],
                     "context_percentage": state.get("context_percentage", 0),
                     "complexity_score": state.get("complexity_score", 0),
                 },

@@ -50,10 +50,35 @@ TRACKED_FILE_PATTERNS = [
     "[Cc][Ll][Aa][Uu][Dd][Ee].[Mm][Dd]",
 ]
 
+# The file each pattern is meant to find; any other match is only a fallback
+PREFERRED_CONTEXT_NAMES = dict(zip(TRACKED_FILE_PATTERNS, ("SRS.md", "README.md", "CLAUDE.md")))
+
 # Hash algorithm for cache key generation
 # SHA-256 truncated to 32 hex chars - more collision-resistant than MD5
 CACHE_KEY_HASH = "sha256"
 CACHE_KEY_LENGTH = 32  # chars of hex digest to use
+
+
+def find_context_file(project_root: Path, pattern: str) -> Optional[Path]:
+    """Pick the file a context pattern stands for, in the project root only.
+
+    The preferred .md name wins, in its exact spelling and then in any case.
+    Without it the first match by name is used, so README.rst still counts.
+
+    Args:
+        project_root: Folder to search.
+        pattern: One of TRACKED_FILE_PATTERNS.
+
+    Returns:
+        The chosen file, or None when nothing matches.
+    """
+    matches = sorted((m for m in project_root.glob(pattern) if m.is_file()), key=lambda m: (m.name.lower(), m.name))
+    preferred = PREFERRED_CONTEXT_NAMES.get(pattern, "")
+    for wanted in (lambda m: m.name == preferred, lambda m: m.name.lower() == preferred.lower()):
+        for match in matches:
+            if wanted(match):
+                return match
+    return matches[0] if matches else None
 
 
 # ============================================================================
@@ -449,16 +474,13 @@ class ContextCache:
 
         for pattern in TRACKED_FILE_PATTERNS:
             try:
-                matches = list(root.glob(pattern))
-                for match in matches[:1]:  # Only first match per pattern
-                    try:
-                        stat = match.stat()
-                        signatures[match.name] = {
-                            "mtime": round(stat.st_mtime, 2),
-                            "size": stat.st_size,
-                        }
-                    except OSError as exc:
-                        logger.debug("context_cache: stat failed for %s: %s", match.name, exc)
+                match = find_context_file(root, pattern)
+                if match is not None:
+                    stat = match.stat()
+                    signatures[match.name] = {
+                        "mtime": round(stat.st_mtime, 2),
+                        "size": stat.st_size,
+                    }
             except OSError as exc:
                 logger.debug("context_cache: glob failed for pattern %s: %s", pattern, exc)
 

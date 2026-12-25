@@ -162,7 +162,7 @@ Failure Prevention:
 3. 3-level-flow.py runs ALL 3 LEVELS:
 
    🔵 LEVEL 1 (SYNC):
-   - context-reader.py → Load README + SRS + CLAUDE.md
+   - context_loader.py → Read and cache SRS, README, CLAUDE.md (not put into any prompt)
    - session-loader.py → Load previous sessions
    - preference-loader.py → Load user preferences
    - pattern-detector.py → Detect code patterns
@@ -219,12 +219,16 @@ Failure Prevention:
 ## 🎯 HOOK ENFORCEMENT
 
 ### **PreToolUse Hook (pre-tool-enforcer.py):**
+
+Not registered since v2.0.0 (ADR-006): the hook never runs, so none of the checks
+below happens today. The list is kept as history.
+
 ```
 BEFORE Write/Edit/Bash/Read:
 
-1. Level 3.0: Context Read Enforcement
-   ✓ Check if project is fresh or existing
-   ✓ If existing, verify README+SRS+CLAUDE.md read
+1. Level 3.0: Context Read Enforcement (inactive)
+   - Nothing checks that README, SRS or CLAUDE.md were read
+   - Reading them before coding is advice (policies/context-reading-policy.md)
 
 2. Level 3.1: Task Breakdown Enforcement
    ✓ Check .task-breakdown-pending flag
