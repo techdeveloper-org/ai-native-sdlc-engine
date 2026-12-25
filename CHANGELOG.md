@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.15] - 2026-12-26
+
+### Fixed
+- The architecture script mapping policy and README now say what happens: reference only; no script is mapped or resolved from task intent. The claimed Flyway, Liquibase and OpenAPI mapping does not exist (#405).
+- The policy is now an inventory: what Step 1 runs, what is in `scripts/architecture/`, who can read `failure-kb.json`, and which files have no caller. No file is deleted and behaviour is unchanged (#405).
+
 ## [2.7.14] - 2026-12-26
 
 ### Fixed
