@@ -179,6 +179,18 @@ def test_part_words_and_ordinary_yaml_are_not_reported(tmp_path: Path) -> None:
     assert run["patterns_detected"] == ["python"]
 
 
+def test_packages_named_after_a_technology_are_still_reported(tmp_path: Path) -> None:
+    """Package names that extend a technology word are listed by name."""
+    files = {
+        "requirements.txt": "oauth2client\npysqlite3-binary\nrediscluster\n",
+        "package.json": '{"dependencies": {"oauth2orize": "1"}}',
+    }
+    first, second = _run(tmp_path, [files, {"requirements.txt": "\n"}])
+
+    assert first["patterns_detected"] == ["javascript", "oauth", "python", "redis", "sqlite"]
+    assert second["patterns_detected"] == ["javascript", "oauth", "python"]
+
+
 def test_the_manual_command_lists_names_per_subfolder(tmp_path: Path) -> None:
     """--all-projects is the only reader of other projects, and only prints names."""
     _write(tmp_path, {"one/go.mod": "module one\n", "two/Jenkinsfile": "x\n", "empty/notes.txt": "x\n"})
@@ -191,6 +203,17 @@ def test_the_manual_command_lists_names_per_subfolder(tmp_path: Path) -> None:
     )
 
     assert json.loads(done.stdout) == {"one": ["go"], "two": ["jenkins"]}
+
+
+def test_the_changelog_keeps_each_release_under_its_own_heading() -> None:
+    """The 2.7.14 notes do not swallow the 2.7.13 release."""
+    changelog = (_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    released = changelog.split("## [2.7.14]", 1)[1].split("## [2.7.12]", 1)[0]
+    newer, older = released.split("## [2.7.13] - 2026-12-25")
+
+    assert newer.count("### Fixed") == 1
+    assert "#401" not in newer
+    assert "#401" in older
 
 
 def test_the_documents_say_report_only() -> None:

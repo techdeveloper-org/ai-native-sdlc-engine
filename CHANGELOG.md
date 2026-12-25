@@ -14,9 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `patterns_detected`, `pattern_metadata` and `pattern_detection_available` are set on a context cache hit too, and `pattern_detection_available` is declared in FlowState, so it is no longer dropped (#403).
 - `pattern_metadata.categories` holds the names per category instead of an always-empty list; the always-empty `confidence_scores` is removed. Detection runs once per run, not twice (#403).
 - Any `.yml` or `.yaml` file was reported as `kubernetes`. It now takes a `k8s` or `kubernetes` folder, or a YAML file with both `apiVersion:` and `kind:` (#403).
-- Manifest words match whole words, ignoring case, so `motorsport` is not `mongodb` and `redistribution` is not `redis` (#403).
+- Manifest words match whole words, ignoring case, so `motorsport` is not `mongodb` and `redistribution` is not `redis`. `oauth2client`, `oauth2orize`, `pysqlite3` and `rediscluster` are listed, so they are still found (#403).
 - The documentation update policy no longer lists a detected technologies section that Step 7 never writes (#403).
 
+## [2.7.13] - 2026-12-25
 
 ### Fixed
 - The code graph analysis policy and README now say what happens: report only, a size, density and fan-out based complexity score; no cycle detection, no coupling report, nothing blocked. Import targets are not resolved to files (#401).

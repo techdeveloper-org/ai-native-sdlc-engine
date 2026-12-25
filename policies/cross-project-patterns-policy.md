@@ -46,7 +46,8 @@ immediate subfolders. The dependency manifests are `requirements.txt`,
 
 A manifest word is a whole word, ignoring case: `motor` is not found in
 `motorsport`, `redis` is found in `django-redis`. The manifest is searched as
-text, so a name in a comment or description counts.
+text, so a name in a comment or description counts. Kubernetes manifests are read
+as UTF-8: a UTF-16 file, or a Helm `Chart.yaml` with no `kind:`, is not reported.
 
 ---
 

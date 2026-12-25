@@ -287,7 +287,7 @@ PATTERN_RULES: List[Dict[str, Any]] = [
         "name": "redis",
         "category": "database",
         "marker_files": [],
-        "keyword_hints": ["redis", "aioredis", "ioredis", "redisson", "spring-data-redis"],
+        "keyword_hints": ["redis", "aioredis", "ioredis", "rediscluster", "redisson", "spring-data-redis"],
         "search_in": [
             "requirements.txt",
             "requirements-dev.txt",
@@ -303,7 +303,7 @@ PATTERN_RULES: List[Dict[str, Any]] = [
         "name": "sqlite",
         "category": "database",
         "marker_files": [],
-        "keyword_hints": ["sqlite3", "aiosqlite", "better-sqlite3", "sqlite-jdbc"],
+        "keyword_hints": ["sqlite3", "pysqlite3", "aiosqlite", "better-sqlite3", "sqlite-jdbc"],
         "search_in": [
             "requirements.txt",
             "requirements-dev.txt",
@@ -342,7 +342,17 @@ PATTERN_RULES: List[Dict[str, Any]] = [
         "name": "oauth",
         "category": "authentication",
         "marker_files": [],
-        "keyword_hints": ["oauth", "oauth2", "oauth20", "oauthlib", "authlib", "passport-oauth", "passport-oauth2"],
+        "keyword_hints": [
+            "oauth",
+            "oauth2",
+            "oauth20",
+            "oauth2client",
+            "oauth2orize",
+            "oauthlib",
+            "authlib",
+            "passport-oauth",
+            "passport-oauth2",
+        ],
         "search_in": [
             "requirements.txt",
             "requirements-dev.txt",
