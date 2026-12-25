@@ -8,7 +8,8 @@ Algorithm:
 1. Tokenize each context string into sentences/lines
 2. Build a fingerprint set (normalized line hashes) from the primary doc
 3. Remove lines from secondary docs that already appear in an earlier one,
-   leaving code blocks, headings, table rows and short lines alone
+   leaving code blocks, headings (# or underlined), pipe table rows and
+   short lines alone
 4. Compute space savings: if >= 20%, return deduplicated dict, else return original
 
 Usage:
@@ -31,6 +32,10 @@ MIN_SAVINGS_RATIO = 0.20  # 20%
 MIN_DEDUP_LINE_CHARS = 16
 
 _FENCE = re.compile(r"`{3,}|~{3,}")
+
+# A line under (or over) a heading: = or - of any length, or one other
+# punctuation character repeated, as reStructuredText allows
+_UNDERLINE = re.compile(r"[=-]+|([!-/:-@\[-`{-~])\1+")
 
 # Priority order: higher priority docs define the "canonical" text
 # Lines seen in earlier docs are removed from later docs
@@ -120,9 +125,12 @@ def deduplicate_context(contexts: dict) -> dict:
 def _protected_lines(lines: List[str]) -> List[bool]:
     """Mark the lines deduplication must neither remove nor count as seen.
 
-    Protected are fenced code blocks with their fences, indented code, headings,
-    table rows and lines shorter than MIN_DEDUP_LINE_CHARS. A fence left open,
-    as when the text was cut at a character cap, protects the rest of the text.
+    Protected are fenced code blocks with their fences, indented code, headings
+    that start with # or are underlined, table rows that start with | and lines
+    shorter than MIN_DEDUP_LINE_CHARS. An underlined heading covers the
+    underline and every line above it up to a blank line or a fence, because
+    Markdown lets such a heading wrap. A fence left open, as when the text was
+    cut at a character cap, protects the rest of the text.
 
     Args:
         lines: Lines of one document.
@@ -139,13 +147,22 @@ def _protected_lines(lines: List[str]) -> List[bool]:
             if stripped.startswith(fence) and not stripped.strip(fence[0]):
                 fence = ""
             continue
+        underline = _UNDERLINE.fullmatch(stripped)
+        if underline:
+            above = len(flags) - 1
+            while above >= 0 and lines[above].strip() and not _FENCE.match(lines[above].strip()):
+                flags[above] = True
+                above -= 1
         opening = _FENCE.match(stripped)
         if opening:
             fence = opening.group(0)
             flags.append(True)
             continue
         flags.append(
-            len(stripped) < MIN_DEDUP_LINE_CHARS or stripped.startswith(("#", "|")) or line.startswith(("    ", "\t"))
+            bool(underline)
+            or len(stripped) < MIN_DEDUP_LINE_CHARS
+            or stripped.startswith(("#", "|"))
+            or line.startswith(("    ", "\t"))
         )
     return flags
 

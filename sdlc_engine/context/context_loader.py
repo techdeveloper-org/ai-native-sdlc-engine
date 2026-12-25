@@ -234,6 +234,8 @@ def node_context_loader(state):
                         "[LEVEL 1 CONTEXT LOADER] Cache HIT - skipping filesystem scan" " ({}ms)".format(elapsed_ms),
                         file=sys.stderr,
                     )
+                    for label in cached.get("files_loaded", []):
+                        print("[CONTEXT LOADER] Loaded {} (from cache)".format(label), file=sys.stderr)
                     cache_stats = ContextCache.get_session_stats()
                     write_level_log(
                         state,

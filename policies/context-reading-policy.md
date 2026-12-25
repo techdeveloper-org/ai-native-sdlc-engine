@@ -64,8 +64,19 @@ When at least two files were loaded, a line that an earlier file already has
 (order: SRS, README, CLAUDE.md; case and outer spaces ignored) is removed from
 the later one. This is done only if it saves at least 20% of the text.
 
-Never removed: fenced code blocks, indented code, headings, table rows, lines
-shorter than 16 characters and repeats inside one file.
+Never removed:
+
+- fenced code blocks, unless the fence is inside a `>` quote;
+- lines indented by four spaces or a tab;
+- headings that start with `#`, and underlined headings (Markdown `===` or
+  `---`, or a reStructuredText punctuation line) together with the lines above
+  the underline up to a blank line or a fence;
+- table rows that start with `|`;
+- lines shorter than 16 characters;
+- repeats inside one file.
+
+Headings and tables written any other way, such as HTML tags or rows without a
+leading `|`, are treated as ordinary lines.
 
 ---
 
@@ -80,7 +91,8 @@ not.
 
 ## What you can see
 
-- stderr lists each loaded file. When none is found it says
+- stderr lists each loaded file, also when it comes from the cache (marked
+  `from cache`). When none is found it says
   `NOTICE: no context files loaded (SRS, README, CLAUDE.md)`.
 - In `flow-trace.json`, the `LEVEL_1_CONTEXT` entry has `files_loaded`, for
   example `["SRS", "README", "CLAUDE.md"]`, or `[]`.
@@ -110,4 +122,5 @@ checks. It is not part of this policy's guarantee.
 ## Tests
 
 `tests/e2e/test_context_reading_policy.py` runs the compiled graph for file
-choice, decoding, deduplication, the cache, the notice and the trace entry.
+choice, decoding, deduplication, the cache, the stderr list, the notice and the
+trace entry.

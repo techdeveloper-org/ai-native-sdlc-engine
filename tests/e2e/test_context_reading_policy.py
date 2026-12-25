@@ -180,6 +180,42 @@ def test_deduplication_removes_repeated_prose_but_no_code_or_structure(tmp_path:
     assert report["data"]["claude_md"] == kept
 
 
+def test_underlined_headings_survive_deduplication(tmp_path: Path) -> None:
+    """Setext and RST headings stay; a sentence set off from a rule by a blank line goes."""
+    prose = "".join("The service keeps every order for seven full years, rule %d.\n" % n for n in range(12))
+    headings = (
+        "Installation and configuration guide\n------------------------------------\n\n"
+        "Operating the service in production\n===\n\n"
+        "A heading long enough to wrap onto\na second line of the same title\n---\n\n"
+        "************************************\nRunning the workers in the cluster\n"
+        "************************************\n\n"
+        "Restoring a backup after an outage\n~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n"
+    )
+    plain = "This closing sentence is ordinary repeated prose.\n\n----\n\n"
+    text = prose + "\n" + plain + headings
+    project = _project(tmp_path, {"SRS.md": text, "CLAUDE.md": text})
+
+    report = _graph(tmp_path, project)
+
+    assert report["data"]["_dedup_applied"] is True
+    assert report["data"]["srs"] == text
+    assert report["data"]["claude_md"] == "\n\n----\n\n" + headings
+
+
+def test_stderr_names_loaded_files_on_a_fresh_read_and_on_a_cache_hit(tmp_path: Path) -> None:
+    """Both runs list the files that were loaded and no file that is absent."""
+    project = _project(tmp_path, {"README.md": "r", "SRS.md": "s"})
+
+    first = _graph(tmp_path, project)
+    second = _graph(tmp_path, project)
+
+    assert (first["cache_hit"], second["cache_hit"]) == (False, True)
+    for run in (first, second):
+        assert "[CONTEXT LOADER] Loaded SRS" in run["stderr"]
+        assert "[CONTEXT LOADER] Loaded README" in run["stderr"]
+        assert "Loaded CLAUDE.md" not in run["stderr"]
+
+
 def test_project_without_context_files_is_reported_on_both_runs(tmp_path: Path) -> None:
     """No files gives a notice and an empty trace list, on a cache hit too; nothing blocks."""
     project = _project(tmp_path, {"main.py": "x = 1\n"})
