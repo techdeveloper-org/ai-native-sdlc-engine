@@ -1,8 +1,8 @@
 # System Requirements Analysis
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.7.13
-**Date:** 2026-12-25
+**Version:** 2.7.14
+**Date:** 2026-12-26
 **Author:** AI-Native SDLC Engine Team
 
 ---
@@ -1228,3 +1228,4 @@ User Prompt
 | 2026-12-25 | 2.7.11 | Context management policy matches behaviour (#397) | AC (Updated 2026-12-25): the policy SHALL state that it is report only and that the Level 1 context text reaches no prompt; no context percentage SHALL be recorded in state or the flow trace; the standalone monitor SHALL default to the shared sessions root and SHALL NOT read the current directory. tests/e2e/test_context_management_policy.py passes. | Done |
 | 2026-12-25 | 2.7.12 | Call graph analysis policy matches behaviour (#399) | AC (Updated 2026-12-25): the call graph analysis SHALL be report only; removed or renamed methods with surviving callers SHALL be reported, CRITICAL when a call was bound to them and POSSIBLE when several definitions share the name (except unbound calls to builtin or container method names, and Python calls outside every function); a Java, TypeScript or Kotlin method missing from the graph whose file still names it SHALL be reported UNRECOGNISED, not CRITICAL or POSSIBLE; Java, TypeScript and Kotlin calls SHALL be attributed to their enclosing function, and TypeScript regular expression literals SHALL NOT be read as strings or comments; a missing root SHALL be unavailable and unread source files SHALL be listed; the policy SHALL state that the review runs after auto-merge. tests/e2e/test_callgraph_analysis_policy.py passes. | Done |
 | 2026-12-25 | 2.7.13 | Code graph analysis policy matches behaviour (#401) | AC (Updated 2026-12-25): the code graph analysis SHALL be report only and SHALL NOT claim cycle detection or coupling reports; it SHALL be recomputed each run and SHALL NOT write into the analyzed project; when unavailable it SHALL log a warning and the combined score SHALL be the simple score rescaled to 1-25; files left out by the size and file-count limits SHALL be counted. The one analyzer is sdlc_engine/analysis/code_graph_analyzer.py; the two other paths named above are removed. tests/e2e/test_code_graph_analysis_policy.py passes. | Done |
+| 2026-12-26 | 2.7.14 | Cross-project patterns policy matches behaviour (#403) | AC (Updated 2026-12-26): pattern detection SHALL be report only and SHALL read only the current project in the pipeline; its names SHALL reach no prompt; patterns_detected, pattern_metadata (categories, pattern_count) and pattern_detection_available SHALL be set on a context cache hit and miss, with one detector call per run; manifest words SHALL match whole words only; kubernetes SHALL require a k8s or kubernetes folder or a YAML file with apiVersion and kind; other projects SHALL be read only by the manual --all-projects command. tests/e2e/test_cross_project_patterns_policy.py passes. | Done |

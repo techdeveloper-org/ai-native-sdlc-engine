@@ -177,6 +177,36 @@ def _report_context_files(files_loaded):
         print("[LEVEL 1 CONTEXT LOADER] NOTICE: no context files loaded (SRS, README, CLAUDE.md)", file=sys.stderr)
 
 
+def _detect_technology_patterns(project_root):
+    """Return the state keys naming the technologies in the current project.
+
+    Runs on every load, cached or not, because the context cache does not track
+    dependency manifests. Report only: nothing reads these keys. Never raises.
+
+    Args:
+        project_root: Project folder to inspect.
+
+    Returns:
+        dict: pattern_detection_available, plus patterns_detected and
+        pattern_metadata when the detector ran.
+    """
+    try:
+        module = _load_architecture_script("pattern_detector.py")
+        if module is not None:
+            detail = module.detect_patterns_detailed(project_root)
+            return {
+                "pattern_detection_available": True,
+                "patterns_detected": detail["patterns"],
+                "pattern_metadata": {
+                    "categories": detail["by_category"],
+                    "pattern_count": detail["total_detected"],
+                },
+            }
+    except Exception as exc:  # noqa: BLE001 - optional report must never stop Level 1
+        print("[LEVEL 1 CONTEXT LOADER] Pattern detection skipped: {}".format(exc), file=sys.stderr)
+    return {"pattern_detection_available": False}
+
+
 def node_context_loader(state):
     """Load context from PROJECT FILES (not ~/.claude/memory/).
 
@@ -264,6 +294,7 @@ def node_context_loader(state):
                         "context_load_time_ms": elapsed_ms,
                         "context_hit_rate_pct": cache_stats.get("hit_rate_pct", 0.0),
                         "context_streamed_files": [],
+                        **_detect_technology_patterns(project_root),
                     }
                     # Telemetry
                     try:
@@ -461,20 +492,6 @@ def node_context_loader(state):
             file=sys.stderr,
         )
 
-        # ---- Best-effort: detect technology patterns in project root ----
-        _detected_patterns = None
-        try:
-            _pattern_mod = _load_architecture_script("pattern_detector.py")
-            if _pattern_mod is not None and hasattr(_pattern_mod, "detect_patterns"):
-                if not state.get("patterns_detected"):
-                    _detected_patterns = _pattern_mod.detect_patterns(project_root)
-        except Exception as _pat_exc:
-            _detected_patterns = None
-            print(
-                "[LEVEL 1 CONTEXT LOADER] Pattern detection skipped: {}".format(_pat_exc),
-                file=sys.stderr,
-            )
-
         # Return partial context - whatever loaded successfully
         result = {
             "context_files_loaded": list(context_data["files_loaded"]),
@@ -494,23 +511,7 @@ def node_context_loader(state):
             "context_hit_rate_pct": cache_stats.get("hit_rate_pct", 0.0),
             "context_streamed_files": streamed_files,
         }
-        result["pattern_detection_available"] = _detected_patterns is not None
-        if _detected_patterns is not None:
-            result["patterns_detected"] = _detected_patterns
-
-        # ---- Best-effort: populate pattern_metadata with detailed info ----
-        try:
-            if _detected_patterns and _pattern_mod is not None:
-                if hasattr(_pattern_mod, "detect_patterns_detailed"):
-                    _detailed = _pattern_mod.detect_patterns_detailed(project_root)
-                    if _detailed:
-                        result["pattern_metadata"] = {
-                            "categories": _detailed.get("categories", []),
-                            "confidence_scores": _detailed.get("confidence_scores", {}),
-                            "pattern_count": len(_detected_patterns),
-                        }
-        except Exception as exc:
-            logger.debug(f"[context_loader] pattern metadata skipped: {exc}")
+        result.update(_detect_technology_patterns(project_root))
 
         write_level_log(
             state,

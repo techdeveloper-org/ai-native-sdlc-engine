@@ -149,8 +149,9 @@ class FlowState(TypedDict, total=False):
     preferences_error: Optional[str]
 
     # Pattern Detection
-    patterns_detected: List[str]  # Cross-project patterns found
-    pattern_metadata: Dict[str, Any]  # Pattern analysis data
+    patterns_detected: List[str]  # Technology names in the current project; nothing reads them
+    pattern_metadata: Dict[str, Any]  # {categories, pattern_count}
+    pattern_detection_available: Optional[bool]
     patterns_error: Optional[str]
 
     # Level 1 merge result
