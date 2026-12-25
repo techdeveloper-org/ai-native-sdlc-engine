@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.13] - 2026-12-25
+
+### Fixed
+- The code graph analysis policy and README now say what happens: report only, a size, density and fan-out based complexity score; no cycle detection, no coupling report, nothing blocked. Import targets are not resolved to files (#401).
+- The code graph is recomputed on every run instead of reusing `.claude-graph/graph-analysis.json` forever. Nothing is written into the project; the report goes to the session log folder (#401).
+- Without networkx, or when no source file matches, a warning is logged and the combined score is the simple score rescaled to 1-25 instead of empty (#401).
+- Kotlin, Rust, C#, C/C++, JSX and TSX files are scanned, `*.egg-info` folders are not, and files left out by the 100KB and 500-file limits are counted and warned about (#401).
+
+### Removed
+- The two unused or duplicate copies of the code graph analyzer and its unused 10 second timeout constant; the one copy is `sdlc_engine/analysis/code_graph_analyzer.py` (#401).
+
 ## [2.7.12] - 2026-12-25
 
 ### Fixed

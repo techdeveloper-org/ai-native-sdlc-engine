@@ -1,42 +1,35 @@
 """
-Code Graph Analyzer - Step 3.0.1
-==================================
+Code Graph Analyzer
+===================
 
-Builds a dependency graph from actual source code and calculates structural
-complexity metrics. Combines with keyword complexity using:
+Builds an import graph from source files and turns it into a 1-25 complexity
+score. Report only: it detects no cycles, reports no coupling and blocks nothing.
 
-    FINAL_COMPLEXITY = (keyword * 0.3) + (graph * 0.7)
+Import targets are module or class names and are never resolved to files. So
+every edge goes from a file to a name, betweenness is 0, the longest path is at
+most 1, and the score rests on graph size, density and average fan-out. Imported
+names count as nodes.
 
-Policy: policies/03-execution-system/00-code-graph-analysis/code-graph-analysis-policy.md
+Policy: policies/code-graph-analysis-policy.md
 
 Usage (standalone):
-    python code_graph_analyzer.py /path/to/project [session_id] [tech_stack_csv]
+    python -m sdlc_engine.analysis.code_graph_analyzer /path/to/project [session_id] [tech_stack_csv]
 
-Usage (programmatic via complexity_calculator.py):
-    from code_graph_analyzer import CodeGraphAnalyzer, HAS_NETWORKX
+Usage (programmatic):
+    analyzer = CodeGraphAnalyzer(project_path, session_id="S-001")
+    score = analyzer.run()   # 1-25, or 0 when the analysis is unavailable
+    analyzer.save()          # writes graph-analysis.json to the session log folder
 
-    analyzer = CodeGraphAnalyzer(project_path, tech_stack=["Python"], session_id="S-001")
-    score = analyzer.run()   # returns int 1-25
-    analyzer.save()          # writes graph-analysis.json to session dir
-
-Scoring (0-25 accumulation, then clamped 1-25):
-    Factor 1 - Graph Size          (0-5)
-    Factor 2 - Dependency Density  (0-5)
-    Factor 3 - Max Betweenness     (0-5)
-    Factor 4 - Average Fan-Out     (0-5)
-    Factor 5 - Longest Path        (0-5)
-
-Python 3.8+ compatible.
-ASCII-only source (cp1252-safe for Windows).
+Scoring (each factor 0-5, sum clamped to 1-25):
+    Graph size, dependency density, max betweenness, average fan-out, longest path.
 
 Dependencies:
-    networkx  - required for graph analysis  (pip install networkx)
-    lizard    - optional for cyclomatic metrics (pip install lizard)
+    networkx  - required for graph analysis
+    lizard    - optional, cyclomatic numbers that do not affect the score
 """
 
 import ast
 import json
-import logging
 import os
 import re
 import sys
@@ -44,7 +37,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-logger = logging.getLogger(__name__)
+from sdlc_engine.shared.logging.logger_factory import get_logger
+from sdlc_engine.shared.utils.path_resolver import get_session_logs_dir
+
+logger = get_logger(__name__)
 
 # ---------------------------------------------------------------------------
 # Optional dependency detection
@@ -72,7 +68,6 @@ except ImportError:
 
 MAX_FILES = 500  # Performance safety limit
 MAX_FILE_SIZE_KB = 100  # Skip files larger than this
-TIMEOUT_SECONDS = 10  # Hard analysis timeout
 
 EXCLUDED_DIRS = {
     ".git",
@@ -104,11 +99,7 @@ LANG_EXTENSIONS = {
     "CPP": [".cpp", ".cc", ".cxx", ".c", ".h", ".hpp"],
 }
 
-# Default extensions when tech_stack is unknown
-DEFAULT_EXTENSIONS = [".py", ".java", ".js", ".ts", ".go"]
-
-# Session dir for saving output (matches complexity_calculator.py expectation)
-SESSION_BASE = Path.home() / ".claude" / "memory" / "logs" / "sessions"
+DEFAULT_EXTENSIONS = [ext for exts in LANG_EXTENSIONS.values() for ext in exts]
 
 
 # ---------------------------------------------------------------------------
@@ -116,9 +107,9 @@ SESSION_BASE = Path.home() / ".claude" / "memory" / "logs" / "sessions"
 # ---------------------------------------------------------------------------
 
 
-def _is_excluded(path: Path) -> bool:
-    """Return True if any part of path is in the excluded directories set."""
-    return any(part in EXCLUDED_DIRS for part in path.parts)
+def _is_excluded_dir(name: str) -> bool:
+    """Return True if a folder of this name is not scanned."""
+    return name in EXCLUDED_DIRS or name.endswith(".egg-info")
 
 
 def _get_target_extensions(tech_stack: List[str]) -> List[str]:
@@ -133,42 +124,49 @@ def _get_target_extensions(tech_stack: List[str]) -> List[str]:
     return list(set(extensions))
 
 
-def discover_files(project_root: Path, tech_stack: List[str]) -> List[Path]:
+def discover_files(
+    project_root: Path, tech_stack: List[str], skipped: Optional[Dict[str, int]] = None
+) -> List[Path]:
     """Walk project directory and return up to MAX_FILES source files.
 
     Args:
         project_root: Absolute path to project root.
         tech_stack: List of detected language/framework names.
+        skipped: Filled with the number of files left out, under
+            "skipped_over_size" and "skipped_over_cap".
 
     Returns:
         List of Path objects for discovered source files.
     """
     target_exts = set(_get_target_extensions(tech_stack))
     found = []
+    over_size = over_cap = 0
 
     for dirpath, dirnames, filenames in os.walk(project_root):
-        # Prune excluded directories in-place so os.walk skips them
-        dirnames[:] = [d for d in dirnames if d not in EXCLUDED_DIRS]
+        dirnames[:] = [d for d in dirnames if not _is_excluded_dir(d)]
 
         for fname in filenames:
-            if len(found) >= MAX_FILES:
-                break
             fpath = Path(dirpath) / fname
             if fpath.suffix not in target_exts:
                 continue
-            if _is_excluded(fpath):
-                continue
             try:
                 size_kb = fpath.stat().st_size / 1024
-                if size_kb > MAX_FILE_SIZE_KB:
-                    continue
             except OSError:
                 continue
-            found.append(fpath)
+            if size_kb > MAX_FILE_SIZE_KB:
+                over_size += 1
+            elif len(found) >= MAX_FILES:
+                over_cap += 1
+            else:
+                found.append(fpath)
 
-        if len(found) >= MAX_FILES:
-            break
-
+    if skipped is not None:
+        skipped.update(skipped_over_size=over_size, skipped_over_cap=over_cap)
+    if over_size or over_cap:
+        logger.warning(
+            f"code graph is partial: {over_size} file(s) over {MAX_FILE_SIZE_KB}KB and "
+            f"{over_cap} file(s) over the {MAX_FILES}-file cap were not analyzed"
+        )
     return found
 
 
@@ -543,7 +541,7 @@ def _factor_betweenness(max_betweenness: float) -> int:
 
 
 def _factor_fan_out(avg_fan_out: float) -> int:
-    """Factor 4: Average Fan-Out / Coupling (0-5)."""
+    """Factor 4: Average Fan-Out (0-5)."""
     if avg_fan_out > 10:
         return 5
     elif avg_fan_out > 7:
@@ -640,63 +638,55 @@ class CodeGraphAnalyzer:
         """Execute the full graph analysis pipeline.
 
         Returns:
-            Integer graph_complexity_score in range 1-25.
-            Returns 0 if networkx is unavailable.
+            Integer graph_complexity_score in range 1-25, or 0 with a logged
+            warning when the analysis is unavailable.
         """
         if not HAS_NETWORKX:
+            logger.warning("code graph unavailable: networkx is not installed")
             return 0
 
         if not self.project_root.exists():
             return 0
 
         try:
-            # Phase 1: File Discovery
-            self.files = discover_files(self.project_root, self.tech_stack)
+            skipped: Dict[str, int] = {}
+            self.files = discover_files(self.project_root, self.tech_stack, skipped)
             if not self.files:
-                self._graph_score = 1
-                self._ran = True
-                return 1
+                logger.warning("code graph unavailable: no source files matched")
+                return 0
 
-            # Phase 2 + 3: Extract edges and build graph
             self._graph = build_graph(self.files, self.project_root)
 
-            # Phase 4: Compute graph metrics
             self.metrics = compute_graph_metrics(self._graph)
+            self.metrics.update(skipped)
 
-            # Identify bottleneck files
             self._bottleneck_files = identify_bottleneck_files(self._graph)
 
-            # Phase 5: Cyclomatic complexity (optional lizard)
             self.cyclomatic = compute_cyclomatic(self.files)
 
-            # Enrich metrics with cyclomatic data for consistent output schema
             self.metrics["avg_cyclomatic"] = self.cyclomatic.get("avg_cyclomatic", 0.0)
             self.metrics["max_cyclomatic"] = self.cyclomatic.get("max_cyclomatic", 0)
 
-            # Phase 6: Score calculation
             self._graph_score = score_from_metrics(self.metrics)
             self._ran = True
             return self._graph_score
 
-        except Exception:
+        except Exception as exc:
+            logger.warning(f"code graph unavailable: analysis failed: {exc}")
             self._graph_score = 0
-            self._ran = True
             return 0
 
     def save(self) -> None:
-        """Write the analysis result to the session directory.
+        """Write the analysis result to the session log folder.
 
-        Output path:
-            ~/.claude/memory/logs/sessions/{session_id}/graph-analysis.json
-
-        Also writes a copy to:
-            {project_root}/.claude-graph/graph-analysis.json
+        The file is a report and is never read back. Nothing is written into
+        the analyzed project.
         """
         if not self._ran:
             return
 
         result = {
-            "version": "1.2.0",
+            "version": "1.3.0",
             "session_id": self.session_id,
             "analyzed_at": datetime.now().isoformat(),
             "project_dir": str(self.project_root),
@@ -709,32 +699,15 @@ class CodeGraphAnalyzer:
             "analysis_available": HAS_NETWORKX,
         }
 
-        # Write to session directory
-        session_dir = SESSION_BASE / self.session_id
         try:
+            session_dir = get_session_logs_dir() / (Path(self.session_id).name or "unknown")
             session_dir.mkdir(parents=True, exist_ok=True)
-            session_file = session_dir / "graph-analysis.json"
-            session_file.write_text(
+            (session_dir / "graph-analysis.json").write_text(
                 json.dumps(result, indent=2, default=str),
                 encoding="utf-8",
             )
         except OSError as exc:
-            logger.debug("code_graph_analyzer: session graph-analysis write skipped: %s", exc)
-
-        if os.environ.get("SDLC_READ_ONLY") == "1":
-            return
-
-        # Write to project local cache for fast future reads
-        try:
-            local_cache_dir = self.project_root / ".claude-graph"
-            local_cache_dir.mkdir(parents=True, exist_ok=True)
-            local_cache_file = local_cache_dir / "graph-analysis.json"
-            local_cache_file.write_text(
-                json.dumps(result, indent=2, default=str),
-                encoding="utf-8",
-            )
-        except OSError as exc:
-            logger.debug("code_graph_analyzer: local cache graph-analysis write skipped: %s", exc)
+            logger.warning(f"code graph report not written: {exc}")
 
     def summary(self) -> str:
         """Return a one-line human-readable summary of the analysis."""
@@ -761,7 +734,7 @@ def _cli_main(args: List[str]) -> None:
         python code_graph_analyzer.py <project_path> [session_id] [tech_stack_csv]
     """
     if len(args) < 1:
-        print("Usage: code_graph_analyzer.py <project_path> [session_id] [tech_stack_csv]")
+        print("Usage: code_graph_analyzer <project_path> [session_id] [tech_stack_csv]")
         sys.exit(1)
 
     project_path = args[0]

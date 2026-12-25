@@ -3,7 +3,7 @@
 > **The Universal, Model-Agnostic Zero-Debt SDLC Automation Framework**
 > *Automate the entire software engineering lifecycle — from task planning to merged PR — with continuous technical debt auto-remediation across any AI model, IDE, terminal, or CI/CD pipeline.*
 
-**Version:** 2.7.12 | **Last Updated:** 2026-12-25
+**Version:** 2.7.13 | **Last Updated:** 2026-12-25
 
 [![Version](https://img.shields.io/badge/Version-2.1.1-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-green)](https://python.org)
@@ -115,7 +115,7 @@ flowchart LR
 
     subgraph P2["PHASE 2: Architecture & Construction (Level 2)"]
         direction TB
-        S2["<b>Stage 2: AST CallGraph Scan</b><br/>Blast Radius · Coupling · Patterns<br/><i>(Policies 10-14)</i>"]
+        S2["<b>Stage 2: AST CallGraph Scan</b><br/>Blast Radius · Complexity · Patterns<br/><i>(Policies 10-14)</i>"]
         S3["<b>Stage 3: Planning & Models</b><br/>[BLOCKING] Plan Mode · Flash/Sonnet/Opus<br/><i>(Policies 15-20)</i>"]
         S4["<b>Stage 4: Workspace & Issues</b><br/>[BLOCKING] Issue #N · MCP · Sandbox<br/><i>(Policies 21-25)</i>"]
         S5["<b>Stage 5: Implementation & DB</b><br/>Clean Arch · Level 2.2 Docstrings · Expand-Contract<br/><i>(Policies 26-32)</i>"]
@@ -210,17 +210,17 @@ The following sections explain the exact chronological execution order across ea
 
 #### Stage 2: AST CallGraph Scan & Pre-Analysis (Level 2 Step 0, Steps 10–14)
 * **Chronological Position**: **Step 3 (T = 2)**. Pre-code archaeology phase.
-* **Why this order?**: Understanding callers, callees, and coupling metrics is prerequisite to formulating a sound implementation plan.
+* **Why this order?**: Understanding callers, callees, and project complexity is prerequisite to formulating a sound implementation plan.
 
 | Step # | Policy Specification | Execution Class | Enforced Rule & Invariant | Downstream Output / Handoff |
 |:---:|:---|:---:|:---|:---|
 | **10** | [`policies/callgraph-analysis-policy.md`](policies/callgraph-analysis-policy.md) | Report only | Maps callers for Python (AST) and, approximately, Java, TS and Kotlin; unread files are listed. Nothing is blocked. | Call-graph impact matrix |
-| **11** | [`policies/code-graph-analysis-policy.md`](policies/code-graph-analysis-policy.md) | Guardrail | Computes afferent/efferent coupling metrics and flags circular dependencies before code is touched. | Structural dependency graph |
+| **11** | [`policies/code-graph-analysis-policy.md`](policies/code-graph-analysis-policy.md) | Report only | A size, density and fan-out based complexity score; no cycle detection, no coupling report, nothing blocked. | Complexity score [1-25] |
 | **12** | [`policies/cross-project-patterns-policy.md`](policies/cross-project-patterns-policy.md) | Transformative | Scans sibling repositories for approved organizational patterns (JWT auth, error wrappers, DTO patterns). | Proven pattern snippets |
 | **13** | [`policies/architecture-script-mapping-policy.md`](policies/architecture-script-mapping-policy.md) | Transformative | Maps architectural intent deterministically to vetted automation scripts (Flyway, Liquibase, OpenAPI gen). | Resolved executable scripts |
 | **14** | [`policies/intelligent-decision-engine-policy.md`](policies/intelligent-decision-engine-policy.md) | Decision Router | Evaluates task risk and complexity [1–25] to select fast-path vs full 10-stage governance pipeline. | Pipeline execution route |
 
-* **Gate Exit Criterion**: Blast radius quantified, structural coupling calculated, and pattern alignment established.
+* **Gate Exit Criterion**: Blast radius quantified, complexity scored, and pattern alignment established.
 
 #### Stage 3: Task Planning, Model Routing & Prompt Assembly (Level 2 Step 1, Steps 15–20)
 * **Chronological Position**: **Step 4 (T = 3)**. Formal planning, model assignment, and prompt generation.
@@ -485,7 +485,7 @@ The engine operates under **47 autonomous governance policies** housed in [`poli
 |---|---|---|
 | [`policies/database-migration-policy.md`](policies/database-migration-policy.md) | Mandates zero-downtime expand-contract schema evolution, throttled backfills ($\le 1,000$ rows/batch), and companion rollback scripts. | Rejects direct `DROP COLUMN` in production migrations; requires adding new columns as nullable, dual-writing, and dropping old structures in release $N+1$. |
 | [`policies/callgraph-analysis-policy.md`](policies/callgraph-analysis-policy.md) | Reports callers before code is changed and removed or changed methods after the merge; Python by AST, Java, TS and Kotlin approximately. Report only. | A task naming `user_service.py` puts the callers of its methods in the implementation prompt. Nothing is flagged for regression testing automatically. |
-| [`policies/code-graph-analysis-policy.md`](policies/code-graph-analysis-policy.md) | Generates structural knowledge graph nodes, edges, and coupling metrics at Step 3.0.1. | Analyzes coupling metrics (Afferent/Efferent coupling) and identifies circular package dependencies before new classes are committed. |
+| [`policies/code-graph-analysis-policy.md`](policies/code-graph-analysis-policy.md) | Report only: a size, density and fan-out based complexity score; no cycle detection, no coupling report, nothing blocked. | A project with many files that import many names gets a higher score; a circular import is not reported. |
 | [`policies/architecture-script-mapping-policy.md`](policies/architecture-script-mapping-policy.md) | Maps high-level architecture decisions deterministically to runnable scripts. | Ensures that when a task requires a database schema migration, the engine invokes `flyway_migrate.py` rather than improvising manual SQL executions. |
 | [`policies/cross-project-patterns-policy.md`](policies/cross-project-patterns-policy.md) | Scans proven architectural patterns across sibling repositories. | Automatically applies the organization's approved JWT + Refresh Token rotation pattern rather than inventing a custom, untested token approach. |
 | [`policies/intelligent-decision-engine-policy.md`](policies/intelligent-decision-engine-policy.md) | Automated decision tree traversal for technology and framework choices. | Given an incoming task for a REST API, evaluates language, throughput, and existing repo stack to select Spring Boot vs FastAPI. |
@@ -701,7 +701,7 @@ Heartfelt thanks to the creators, maintainers, and foundations behind the founda
 | **[LangGraph](https://github.com/langchain-ai/langgraph)** | Harrison Chase & [LangChain, Inc.](https://langchain.com) | The core cyclic state-machine engine orchestrating our 10-stage execution pipeline and human-in-the-loop nodes. |
 | **[Model Context Protocol (MCP)](https://modelcontextprotocol.io/)** | [Anthropic Team](https://anthropic.com) | The open protocol standard enabling client-server decoupling for tools, resources, and external integrations. |
 | **[NetworkX](https://networkx.org/)** | Aric Hagberg, Dan Schult, Pieter Swart & [NetworkX Developers](https://github.com/networkx/networkx) | In-memory code graph analysis for the complexity score. The call graph itself does not use it. |
-| **[Lizard](https://github.com/terryyin/lizard)** | Terry Yin & [Lizard Community](https://github.com/terryyin/lizard/graphs/contributors) | Polyglot cyclomatic and cognitive complexity analysis across Python, Java, JavaScript, TypeScript, Go, and C++. |
+| **[Lizard](https://github.com/terryyin/lizard)** | Terry Yin & [Lizard Community](https://github.com/terryyin/lizard/graphs/contributors) | Per-function cyclomatic numbers, recorded with the code graph report. They do not change the complexity score. |
 | **[GitPython](https://github.com/gitpython-developers/GitPython)** | Sebastian Thiel & [GitPython Developers](https://github.com/gitpython-developers/GitPython) | Low-level programmatic Git plumbing, branch checkout isolation, and commit hash verification. |
 | **[PyGithub](https://github.com/PyGithub/PyGithub)** | Vincent Jacques & [PyGithub Community](https://github.com/PyGithub/PyGithub) | Programmatic GitHub v3 REST API wrapper powering our Issue-First policy and automated PR reviews. |
 | **[SonarQube Community](https://www.sonarsource.com/products/sonarqube/)** | Olivier Gaudin, Freddy Mallet & [SonarSource](https://www.sonarsource.com) | Static analysis rules, code smell taxonomy, and zero-debt quality gate standards governing auto-healing. |

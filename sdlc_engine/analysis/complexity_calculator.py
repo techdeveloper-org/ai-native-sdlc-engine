@@ -318,12 +318,11 @@ def calculate_graph_complexity(
     session_id: Optional[str] = None,
     tech_stack: Optional[list] = None,
 ):
-    """Calculate graph-based complexity using code-graph-analyzer.
+    """Calculate the import-graph complexity score, recomputed on every call.
 
-    Uses NetworkX for dependency graph analysis and Lizard for cyclomatic
-    complexity. Returns a 1-25 score, graph metrics dict, and avg cyclomatic.
-
-    Gracefully degrades to (0, {}, 0.0) if networkx/lizard unavailable.
+    Nothing is cached or written into the project; a report goes to the session
+    log folder. Lizard cyclomatic numbers are returned but do not change the
+    score.
 
     Args:
         project_path: Absolute path to project root.
@@ -332,87 +331,25 @@ def calculate_graph_complexity(
 
     Returns:
         Tuple of (graph_score: int, graph_metrics: dict, cyclomatic_avg: float).
-        graph_score=0 means graph analysis was unavailable.
+        graph_score=0 means graph analysis was unavailable; a warning is logged.
     """
     try:
-        project_root = Path(project_path)
+        from sdlc_engine.analysis.code_graph_analyzer import CodeGraphAnalyzer
 
-        local_graph_cache = project_root / ".claude-graph" / "graph-analysis.json"
-        if local_graph_cache.exists():
-            try:
-                cached = json.loads(local_graph_cache.read_text(encoding="utf-8"))
-                if "graph_complexity_score" in cached and "graph_metrics" in cached:
-                    graph_score = cached["graph_complexity_score"]
-                    graph_metrics = cached["graph_metrics"]
-                    cyclomatic_avg = cached.get("cyclomatic_metrics", {}).get("avg_cyclomatic", 0.0)
-
-                    call_stack = _extract_method_call_stack(project_root)
-                    if call_stack and call_stack.get("call_graph_available"):
-                        graph_metrics["method_call_depth"] = call_stack.get("method_call_depth", 0)
-                        graph_metrics["method_call_count"] = call_stack.get("method_call_count", 0)
-                        graph_metrics["total_classes"] = call_stack.get("total_classes", 0)
-                        graph_metrics["total_methods"] = call_stack.get("total_methods", 0)
-                        graph_metrics["entry_points"] = call_stack.get("entry_points", [])
-                        graph_metrics["resolved_ratio"] = call_stack.get("resolved_ratio", 0.0)
-                        graph_metrics["avg_method_complexity"] = call_stack.get("avg_method_complexity", 0.0)
-                        graph_metrics["max_method_complexity"] = call_stack.get("max_method_complexity", 0)
-
-                    return graph_score, graph_metrics, cyclomatic_avg
-            except (json.JSONDecodeError, KeyError):
-                pass
-
-        analyzer_dir = (
-            Path(__file__).parent.parent.parent
-            / "scripts"
-            / "architecture"
-            / "03-execution-system"
-            / "00-code-graph-analysis"
-        )
-        analyzer_module = analyzer_dir / "code-graph-analyzer.py"
-
-        if not analyzer_module.exists():
-            return 0, {}, 0.0
-
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location("code_graph_analyzer", str(analyzer_module))
-        if spec is None or spec.loader is None:
-            return 0, {}, 0.0
-
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-
-        if not getattr(mod, "HAS_NETWORKX", False):
-            return 0, {}, 0.0
-
-        analyzer = mod.CodeGraphAnalyzer(
+        analyzer = CodeGraphAnalyzer(
             project_path,
             tech_stack=tech_stack or [],
             session_id=session_id or "unknown",
         )
         graph_score = analyzer.run()
+        if not graph_score:
+            return 0, {}, 0.0
         analyzer.save()
 
         graph_metrics = analyzer.metrics or {}
         cyclomatic_avg = (analyzer.cyclomatic or {}).get("avg_cyclomatic", 0.0)
 
-        try:
-            result_data = {
-                "version": "1.2.0",
-                "analyzed_at": __import__("datetime").datetime.now().isoformat(),
-                "project_dir": str(project_root),
-                "files_analyzed": len(analyzer.files),
-                "graph_metrics": graph_metrics,
-                "cyclomatic_metrics": analyzer.cyclomatic or {},
-                "graph_complexity_score": graph_score,
-            }
-            if os.environ.get("SDLC_READ_ONLY") != "1":
-                local_graph_cache.parent.mkdir(parents=True, exist_ok=True)
-                local_graph_cache.write_text(json.dumps(result_data, indent=2, default=str), encoding="utf-8")
-        except OSError as exc:
-            _LOG.debug(f"[complexity] graph cache write skipped: {exc}")
-
-        call_stack = _extract_method_call_stack(project_root)
+        call_stack = _extract_method_call_stack(Path(project_path))
         if call_stack and call_stack.get("call_graph_available"):
             graph_metrics["method_call_depth"] = call_stack.get("method_call_depth", 0)
             graph_metrics["method_call_count"] = call_stack.get("method_call_count", 0)
@@ -426,6 +363,7 @@ def calculate_graph_complexity(
         return graph_score, graph_metrics, cyclomatic_avg
 
     except Exception as exc:
+        _LOG.warning(f"[complexity] code graph unavailable: {exc}")
         logger = None
         if session_id and ErrorLogger:
             try:

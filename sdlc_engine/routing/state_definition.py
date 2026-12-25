@@ -164,7 +164,7 @@ class FlowState(TypedDict, total=False):
 
     # Level 1 graph-based complexity (NetworkX + Lizard)
     graph_complexity_score: Optional[int]  # 1-25 graph-based score
-    graph_metrics: Optional[Dict]  # density, centrality, coupling, etc.
+    graph_metrics: Optional[Dict]  # density, centrality, fan-out, etc.
     cyclomatic_complexity_avg: Optional[float]  # average cyclomatic complexity
     combined_complexity_score: Optional[
         int
