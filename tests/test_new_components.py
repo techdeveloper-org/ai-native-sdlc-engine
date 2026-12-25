@@ -3,7 +3,7 @@
 test_new_components.py - Tests for new components added to the AI-Native SDLC Engine.
 
 Covers:
-  1. Code Graph Analyzer (scripts/architecture/03-execution-system/00-code-graph-analysis/)
+  1. Code Graph Analyzer (sdlc_engine/analysis/code_graph_analyzer.py)
   2. Level 1 Sync System scripts (langgraph_engine/context_sync/architecture/)
   3. Pre-tool Enforcer Level 1 / Level 2 blocking functions (scripts/pre-tool-enforcer.py)
 
@@ -23,7 +23,7 @@ from typing import Any, Dict
 
 REPO_ROOT = Path(__file__).parent.parent
 SYNC_SYSTEM_DIR = REPO_ROOT / "sdlc_engine" / "context" / "architecture"
-CODE_GRAPH_DIR = REPO_ROOT / "scripts" / "architecture" / "03-execution-system" / "00-code-graph-analysis"
+CODE_GRAPH_DIR = REPO_ROOT / "sdlc_engine" / "analysis"
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 HOOKS_DIR = REPO_ROOT / "hooks"
 
@@ -48,8 +48,8 @@ class TestCodeGraphAnalyzerImport:
 
     def test_code_graph_analyzer_import(self):
         """test_code_graph_analyzer_import: module loads and HAS_NETWORKX flag is defined."""
-        script_path = CODE_GRAPH_DIR / "code-graph-analyzer.py"
-        assert script_path.exists(), "code-graph-analyzer.py not found at {}".format(script_path)
+        script_path = CODE_GRAPH_DIR / "code_graph_analyzer.py"
+        assert script_path.exists(), "code_graph_analyzer.py not found at {}".format(script_path)
 
         mod = _load_module(script_path, "code_graph_analyzer_test_import")
         assert hasattr(mod, "HAS_NETWORKX"), "HAS_NETWORKX flag not found in module"
@@ -62,7 +62,7 @@ class TestCodeGraphAnalyzerInterface:
 
     def test_code_graph_analyzer_interface(self, tmp_path):
         """test_code_graph_analyzer_interface: run(), save(), metrics, files attributes exist."""
-        script_path = CODE_GRAPH_DIR / "code-graph-analyzer.py"
+        script_path = CODE_GRAPH_DIR / "code_graph_analyzer.py"
         mod = _load_module(script_path, "code_graph_analyzer_test_interface")
 
         analyzer = mod.CodeGraphAnalyzer(str(tmp_path), tech_stack=["python"], session_id="test-iface")
@@ -83,7 +83,7 @@ class TestCodeGraphAnalyzerGracefulFailure:
 
     def test_code_graph_analyzer_graceful_failure(self, tmp_path):
         """test_code_graph_analyzer_graceful_failure: run() returns 0 for non-existent path."""
-        script_path = CODE_GRAPH_DIR / "code-graph-analyzer.py"
+        script_path = CODE_GRAPH_DIR / "code_graph_analyzer.py"
         mod = _load_module(script_path, "code_graph_analyzer_test_failure")
 
         non_existent = tmp_path / "does_not_exist_xyz"
@@ -99,7 +99,7 @@ class TestCodeGraphAnalyzerScoringRange:
 
     def test_code_graph_analyzer_scoring_range(self):
         """test_code_graph_analyzer_scoring_range: score_from_metrics output is 0-25."""
-        script_path = CODE_GRAPH_DIR / "code-graph-analyzer.py"
+        script_path = CODE_GRAPH_DIR / "code_graph_analyzer.py"
         mod = _load_module(script_path, "code_graph_analyzer_test_scoring")
 
         # Test with all-zero metrics (degenerate case)

@@ -1,241 +1,87 @@
-# Code Graph Analysis Policy - Step 3.0.1
+# Code Graph Analysis Policy
 
-**Version:** 1.0.0
-**Step:** 3.0.1 (Pre-Flight, after Context Reading)
-**Type:** Non-Blocking Pre-Flight
-**Script:** `scripts/architecture/03-execution-system/00-code-graph-analysis/code-graph-analyzer.py`
+**Version:** 2.0.0
+**Stage:** Level 1, complexity calculation (`node_complexity_calculation`)
+**Type:** Report only
+**Script:** `sdlc_engine/analysis/code_graph_analyzer.py`, called by `sdlc_engine/analysis/complexity_calculator.py`
 
 ---
 
 ## Purpose
 
-Calculate **true structural complexity** of a codebase by building a dependency
-graph from actual source code. This replaces keyword-only guessing with real
-analysis of imports, call chains, coupling, and centrality.
+Give each project a complexity score from its source tree.
 
-**Problem with keyword-only complexity:**
-- Keyword scoring is 10-20% accurate at best
-- A message saying "add button" gets low score even if that button touches 40 files
-- A message saying "refactor architecture" gets high score even for a 3-file project
+Report only: a size, density and fan-out based complexity score; no cycle detection, no coupling report, nothing blocked.
 
-**Solution - Graph-Based Complexity:**
-- Parse actual source files to extract import/dependency relationships
-- Build a directed dependency graph (DAG) using NetworkX
-- Calculate real metrics: fan-out, coupling, centrality, depth, density
-- Combine with keyword score: `FINAL = (keyword * 0.3) + (graph * 0.7)`
+If cycle detection is added later, it warns only and never blocks.
 
 ---
 
-## Execution Order
+## What is analyzed
+
+- Extensions: `.py`, `.java`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.go`, `.kt`, `.rs`, `.cs`, `.cpp`, `.cc`, `.cxx`, `.c`, `.h`, `.hpp`.
+- Skipped folders: `.git`, `__pycache__`, `.venv`, `venv`, `node_modules`, `dist`, `build`, `.tox`, `.eggs`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `coverage_html`, `htmlcov`, and any folder ending in `.egg-info`.
+- Files over 100KB are skipped. At most 500 files are analyzed. Both counts are recorded as `skipped_over_size` and `skipped_over_cap`, and a warning is logged when either is above zero. The score then covers only the analyzed files.
+- There is no time limit.
+- The analysis is recomputed on every run. Nothing is cached and nothing is written into the project.
+
+## Edges
+
+Each import becomes an edge from the file to a name:
+
+| Language | Read from | Name kept |
+|---|---|---|
+| Python | `ast`: `import X`, `from X import Y` | top-level module; relative imports without a module are ignored |
+| Java | `import`, `extends`, `implements` | last part of the class name |
+| JavaScript, TypeScript | `import ... from`, `require()` | last path segment up to its first dot |
+| Go | `import` | last path segment |
+| Kotlin and others | any `import a.b.c` text | last part |
+
+Rust, C# and C/C++ files are counted as nodes, but their `use`, `using` and `#include` lines are not read.
+
+**Import targets are not resolved to files.** Imported names, including external libraries, are nodes of their own. So no edge leads out of a target, betweenness is always 0, the longest path is at most 1, and the graph cannot contain a cycle. Resolving imports would raise scores and change when Step 0 skips the call graph, so it has not been done.
+
+## Score
+
+Each factor is 0 to 5. The sum is clamped to 1 to 25. In practice only the first, second and fourth factors can be above zero, so the graph score is at most 15.
+
+| Factor | +1 | +2 | +3 | +4 | +5 |
+|---|---|---|---|---|---|
+| Nodes | >5 | >10 | >20 | >50 | >100 |
+| Density | >0.02 | >0.05 | >0.10 | >0.15 | >0.20 |
+| Max betweenness | >0.05 | >0.1 | >0.2 | >0.3 | >0.5 |
+| Average fan-out | >1 | >3 | >5 | >7 | >10 |
+| Longest path | >1 | >3 | >5 | >7 | >10 |
+
+PageRank, clustering, component count and Lizard's cyclomatic numbers are recorded but do not change the score. Without Lizard the cyclomatic numbers are zero.
+
+## Combined score
+
+The other input is a simple 1 to 10 score of project size: number of Python files, lines of Python and number of declared dependencies.
 
 ```
-Step 3.0.0  Context Reading   -> tech_stack, project_name (REQUIRED INPUT)
-Step 3.0.1  Code Graph Analysis -> graph_complexity_score   (THIS STEP)
-Step 3.0    Prompt Generation  -> uses BOTH keyword + graph complexity
+simple_scaled = round(1 + (simple - 1) * 24 / 9)
+combined      = round(simple_scaled * 0.3 + graph * 0.7)    # 1 to 25
 ```
 
-**Why after 3.0.0?** Graph analyzer needs `tech_stack` from context reading to
-know HOW to parse imports (Python `import` vs Java `import` vs JS `require`).
+The graph is **unavailable** when networkx is not installed, the project path does not exist, no file with a listed extension is found, or the analysis fails. A warning is logged, `graph_complexity_score` is empty and `combined = simple_scaled`.
 
----
+## Where the score is used
 
-## Dependencies
-
-| Library   | Purpose                              | Install            |
-|-----------|--------------------------------------|--------------------|
-| ast       | Python AST parsing (built-in)        | (standard library) |
-| networkx  | Graph construction and algorithms    | pip install networkx |
-| lizard    | Multi-language cyclomatic complexity | pip install lizard |
-
----
-
-## Input
-
-| Source              | Data                    | Used For                         |
-|---------------------|-------------------------|----------------------------------|
-| hook_cwd            | Project root directory  | File discovery                   |
-| session_id          | Current session ID      | Cache results in session dir     |
-| enrichment_data     | From Step 3.0.0         | tech_stack for language detection |
-
----
-
-## Processing Phases
-
-### Phase 1: File Discovery
-- Walk project directory recursively
-- Filter files by detected tech_stack languages
-- Skip directories: `.git`, `node_modules`, `__pycache__`, `.venv`, `venv`,
-  `dist`, `build`, `.tox`, `.eggs`, `*.egg-info`, `.mypy_cache`
-- Limit: Max 500 files (performance safety)
-- Skip files larger than 100KB (likely generated/vendor code)
-
-### Phase 2: Import/Dependency Extraction
-
-**Python (via `ast` module - full AST parsing):**
-- `import X` -> edge from current_file to X
-- `from X import Y` -> edge from current_file to X
-- Function calls: `X.method()` -> call edge
-- Class inheritance: `class A(B)` -> inheritance edge
-
-**Java (regex-based):**
-- `import com.example.Class;` -> edge to Class
-- `extends ClassName` -> inheritance edge
-- `implements InterfaceName` -> interface edge
-
-**JavaScript/TypeScript (regex-based):**
-- `import X from 'module'` -> edge to module
-- `const X = require('module')` -> edge to module
-- `import { X } from 'module'` -> edge to module
-
-**Go (regex-based):**
-- `import "package"` -> edge to package
-- `import ( "pkg1" "pkg2" )` -> edges to each
-
-**Other languages:** Fall back to generic import regex patterns.
-
-### Phase 3: Graph Construction
-- Create `networkx.DiGraph()`
-- Nodes = source files (relative paths)
-- Edges = dependency relationships
-  - Type: `import`, `call`, `inheritance`, `interface`
-  - Weight: 1 (import), 2 (call), 3 (inheritance)
-
-### Phase 4: Metrics Calculation
-
-| Metric                  | NetworkX Function            | What It Measures              |
-|-------------------------|------------------------------|-------------------------------|
-| Degree Centrality       | `degree_centrality()`        | How connected each file is    |
-| Betweenness Centrality  | `betweenness_centrality()`   | Bottleneck detection          |
-| PageRank                | `pagerank()`                 | Importance of each file       |
-| Graph Density           | `density()`                  | How interconnected overall    |
-| Clustering Coefficient  | `average_clustering()`       | Module cohesion               |
-| Connected Components    | `weakly_connected_components()` | Independent subgraphs      |
-| Longest Path            | `dag_longest_path_length()`  | Deepest dependency chain      |
-| Average Fan-Out         | Mean out-degree              | Average deps per file         |
-
-### Phase 5: Cyclomatic Complexity (via Lizard)
-- Run `lizard` on discovered source files
-- Extract per-function cyclomatic complexity
-- Calculate average and max cyclomatic complexity
-- Supports: Python, Java, JavaScript, C/C++, Go, TypeScript, Rust
-
-### Phase 6: Complexity Score Calculation
-
-```
-graph_score = 0 (accumulate 1-25)
-
-Factor 1: Graph Size (0-5)
-  >100 files: +5, >50: +4, >20: +3, >10: +2, >5: +1
-
-Factor 2: Dependency Density (0-5)
-  density = edges / max_possible_edges
-  >0.20: +5, >0.15: +4, >0.10: +3, >0.05: +2, >0.02: +1
-
-Factor 3: Max Betweenness Centrality (0-5)
-  Highest bottleneck score in graph
-  >0.5: +5, >0.3: +4, >0.2: +3, >0.1: +2, >0.05: +1
-
-Factor 4: Average Fan-Out / Coupling (0-5)
-  Mean outgoing edges per node
-  >10: +5, >7: +4, >5: +3, >3: +2, >1: +1
-
-Factor 5: Longest Dependency Chain (0-5)
-  DAG longest path (falls back to 0 if cycles exist)
-  >10: +5, >7: +4, >5: +3, >3: +2, >1: +1
-```
-
-### Combined Score Formula
-
-```
-FINAL_COMPLEXITY = round((keyword_complexity * 0.3) + (graph_complexity * 0.7))
-FINAL_COMPLEXITY = clamp(FINAL_COMPLEXITY, 1, 25)
-```
-
----
+- Step 0 skips the call graph when the combined score is below 8 (`WORKFLOW_FAST_MODE=0` forces the scan, `1` forces the skip).
+- The Step 1 prompt states the combined score out of 25.
+- `step1_complexity` defaults to the combined score divided by 2.5.
 
 ## Output
 
-### Saved to Session
-File: `~/.claude/memory/logs/sessions/{SESSION_ID}/graph-analysis.json`
-
-```json
-{
-  "version": "1.0.0",
-  "session_id": "SESSION-xxx",
-  "analyzed_at": "2026-03-07T...",
-  "project_dir": "/path/to/project",
-  "tech_stack": ["Python", "Flask"],
-  "files_analyzed": 87,
-  "graph_metrics": {
-    "total_nodes": 87,
-    "total_edges": 234,
-    "density": 0.031,
-    "max_betweenness": 0.23,
-    "max_pagerank": 0.045,
-    "avg_fan_out": 2.69,
-    "longest_path": 6,
-    "connected_components": 3,
-    "avg_clustering": 0.12,
-    "avg_cyclomatic": 4.2,
-    "max_cyclomatic": 18
-  },
-  "graph_complexity_score": 14,
-  "top_bottleneck_files": [
-    "src/app.py",
-    "src/services/monitoring/metrics_collector.py"
-  ]
-}
-```
-
-### Passed to Next Step
-```json
-{
-  "graph_complexity_score": 14,
-  "graph_metrics_summary": "87 files, 234 deps, density=0.031, bottleneck=src/app.py",
-  "top_bottleneck_files": ["src/app.py", "..."],
-  "analysis_available": true
-}
-```
-
----
-
-## Error Handling
-
-| Scenario                  | Behavior                           |
-|---------------------------|------------------------------------|
-| No source files found     | Return score=1, skip graph build   |
-| networkx not installed    | Return score=0, log warning        |
-| lizard not installed      | Skip cyclomatic, use graph-only    |
-| AST parse error           | Skip that file, continue           |
-| Timeout (>10s)            | Return partial results             |
-| Cyclic graph              | Skip longest_path, use other metrics |
-| New project (0 files)     | Return score=1                     |
-
----
-
-## Integration with Downstream Steps
-
-| Step              | How It Uses Graph Complexity                    |
-|-------------------|-------------------------------------------------|
-| 3.0 Prompt Gen    | FINAL = (keyword*0.3) + (graph*0.7)            |
-| 3.1 Task Breakdown| Phase count based on FINAL complexity           |
-| 3.2 Plan Mode     | Plan required/recommended based on FINAL        |
-| 3.4 Model Select  | HAIKU/SONNET/OPUS threshold based on FINAL      |
-
----
-
-## Performance Budget
-
-- **Target:** < 5 seconds for projects up to 500 files
-- **File limit:** 500 files max (skip rest with warning)
-- **File size limit:** 100KB per file (skip larger)
-- **Timeout:** 10 seconds hard limit
-- **Caching:** Results cached in session, reused within same session
+- State: `graph_complexity_score`, `combined_complexity_score`, `graph_metrics`, `cyclomatic_complexity_avg`.
+- Report file: `<session log folder>/<session id>/graph-analysis.json`, where the session log folder is `logs/sessions` under the engine home (`SDLC_LOGS_DIR` overrides the logs root). It is never read back.
 
 ---
 
 ## Version History
 
-| Version | Date       | Changes                                    |
-|---------|------------|--------------------------------------------|
-| 1.0.0   | 2026-03-07 | Initial implementation with networkx+lizard |
+| Version | Date | Changes |
+|---|---|---|
+| 2.0.0 | 2026-12-25 | Rewritten to match the code: report only, unresolved imports, no cache, all mapped extensions, recorded skips (#401) |
+| 1.0.0 | 2026-03-07 | Initial version |
