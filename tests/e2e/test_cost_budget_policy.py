@@ -309,6 +309,30 @@ def test_edits_that_could_break_a_module_are_reported_only(tmp_path: Path) -> No
     assert report["kept"]["files_with_findings_left"] == sorted(_REPORT_ONLY)
 
 
+_NOT_A_LONE_CREDENTIAL = {
+    "call.py": 'import os\nclient = dict(token="abcd1234", host="db", port=5432)\nprint(os.sep, client["host"])\n',
+    "url.py": 'import os\nurl = "host=db user=app password=\'hunter22\'"\nprint(os.sep, url.split("password=")[1])\n',
+    "rebound.py": 'import os\npassword = "hunter22"\nos = "linux"\nprint(os.upper(), password)\n',
+    "param.py": 'import os\ndef f(os):\n    token = "abcd1234"\n    return os, token\nprint(f(1), os.sep)\n',
+    "comment.py": 'import os\npassword = "hunter22"  # rotate monthly\nprint(os.sep, password)\n',
+    "second.py": 'import os\npassword = "hunter22"; user = "app"\nprint(os.sep, user)\n',
+    "keyword.py": 'import os\nclient = dict(\n    token="abcd1234"\n)\nprint(os.sep, client["token"])\n',
+    "text.py": 'import os\nhelp_text = """\npassword = "hunter22"\n"""\nprint(os.sep, help_text)\n',
+}
+
+
+def test_lines_that_are_not_a_lone_credential_assignment_are_reported_only(tmp_path: Path) -> None:
+    """With ``import os`` present, nothing but a lone credential assignment may be replaced."""
+    project, report, _ = _run(tmp_path, _NOT_A_LONE_CREDENTIAL, reported=tuple(_NOT_A_LONE_CREDENTIAL))
+
+    for name, source in _NOT_A_LONE_CREDENTIAL.items():
+        assert (project / name).read_text(encoding="utf-8") == source, name
+        assert not (project / (name + ".bak")).exists(), name
+        assert _runs(project / name) == "", name
+    assert report["kept"]["files_changed"] == []
+    assert report["kept"]["files_with_findings_left"] == sorted(_NOT_A_LONE_CREDENTIAL)
+
+
 def test_credential_and_lone_imports_are_fixed_and_the_modules_still_run(tmp_path: Path) -> None:
     """With ``import os`` the credential is rewritten, and only unused imports are deleted."""
     files = {

@@ -70,13 +70,17 @@ The fixer runs after every Step 4 pass that reports modified files (not in a dry
     from `__future__`, and no other line of the file mentions that name. "Unused" is
     judged within that file, so an import kept for its side effects or for other modules
     to import (as in `__init__.py`) is deleted too, which can break them.
-  - A hard-coded credential on a `name = "..."` line is rewritten to read
-    `os.environ.get("NAME", "")`, only when a top-level `import os` stands above it.
-    The whole line is replaced, so anything else on it (a comment, a second statement)
-    is lost, which can leave the file unable to run. The value is empty until you set
-    the variable, and the old secret stays in the `.bak` file and in git history.
+  - A hard-coded credential is rewritten to read `os.environ.get("NAME", "")` only when
+    all of this holds: the line is nothing but `name = "..."` (one plain name, one string
+    literal, a whole statement); the name ends in `password`, `passwd`, `secret`,
+    `api_key`, `apikey`, `token` or `auth`, in any case; a top-level `import os` stands
+    above it; and the file binds `os` in no other way and has no `*` import. The value is
+    empty until you set the variable, so code that needs it fails until then, and the old
+    secret stays in the `.bak` file and in git history.
 - Everything else is reported and never edited, including `eval`, `exec`, TODO comments,
-  a credential with no `import os` above it, and an import of several names on one line.
+  an import of several names on one line, and any other credential, such as a call
+  argument, a password inside a longer string, or a line with a comment or a second
+  statement.
 - The rest of an edited file is kept byte for byte, including line endings, text
   that is not UTF-8 and a UTF-8 byte order mark. A file that starts with that mark is
   checked and fixed like any other. (The pre-flight check removes the mark at the start of

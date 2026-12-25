@@ -72,6 +72,9 @@ _LLM_ONLY_RULES = {
     "python:cognitive-complexity",
 }
 
+# Names whose string value is itself the credential, matching the scanner's keywords.
+_CREDENTIAL_NAME = re.compile(r"(?i)(password|passwd|secret|api_key|apikey|token|auth)$")
+
 # OWASP Top 10 (2021) category guidance, sourced from the sibling
 # claude-global-library's application-security-core skill (SKILL.md
 # "## OWASP Top 10 (2021)" section) rather than a vague "consult the
@@ -215,25 +218,90 @@ def plan_fixes(
 # ---------------------------------------------------------------------------
 
 
+def _binds_os_otherwise(node: ast.AST) -> bool:
+    """Tell whether a node can make ``os`` something other than the ``os`` module.
+
+    Args:
+        node: Any node of a parsed module.
+
+    Returns:
+        True for an assignment, deletion, parameter, definition, capture or
+        import that binds ``os`` differently, and for any ``*`` import.
+    """
+    if isinstance(node, ast.alias):
+        bound = node.asname or node.name.split(".")[0]
+        return bound == "*" or (bound == "os" and (node.asname is not None or node.name.split(".")[0] != "os"))
+    if isinstance(node, ast.ImportFrom):
+        return any(alias.name == "*" or (alias.asname or alias.name) == "os" for alias in node.names)
+    if isinstance(node, ast.Name):
+        return node.id == "os" and not isinstance(node.ctx, ast.Load)
+    if isinstance(node, ast.arg):
+        return node.arg == "os"
+    return "os" in (getattr(node, "name", None), getattr(node, "rest", None))
+
+
 def _imports_os_before(source: str, line_no: int) -> bool:
-    """Tell whether a top-level statement binds ``os`` above a line.
+    """Tell whether ``os`` is the ``os`` module for a line that is about to use it.
 
     Args:
         source:  Full source text of a Python file.
         line_no: 1-based line that is about to use ``os``.
 
     Returns:
-        False when there is no such import or the file does not parse.
+        False when no top-level ``import os`` stands above the line, when the
+        file binds ``os`` any other way, or when it does not parse.
     """
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError):
+        return False
+    if any(_binds_os_otherwise(node) for node in ast.walk(tree)):
         return False
     return any(
         alias.asname is None and alias.name.split(".")[0] == "os"
         for node in tree.body
         if isinstance(node, ast.Import) and node.lineno < line_no
         for alias in node.names
+    )
+
+
+def _is_lone_credential_assignment(source: str, line_no: int, source_line: str) -> bool:
+    """Tell whether replacing a whole line loses nothing but a credential literal.
+
+    The line must be one complete statement of the file that assigns one string
+    literal to one plain credential name, with nothing after the literal.
+
+    Args:
+        source:      Full source text of a Python file.
+        line_no:     1-based line reported as a hard-coded credential.
+        source_line: Text of the line that would be replaced.
+
+    Returns:
+        False for a call argument, a longer string that only contains a
+        credential, a comment or second statement on the line, text inside a
+        multi-line string, or a file that does not parse.
+    """
+    text = _printable(source_line).strip()
+    try:
+        alone = ast.parse(text).body
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return False
+    if len(alone) != 1 or not isinstance(alone[0], ast.Assign):
+        return False
+    node = alone[0]
+    value = node.value
+    if len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
+        return False
+    if not _CREDENTIAL_NAME.search(node.targets[0].id):
+        return False
+    if not isinstance(value, ast.Constant) or not isinstance(value.value, str):
+        return False
+    if value.end_col_offset != len(text.encode("utf-8")):
+        return False
+    return any(
+        isinstance(other, ast.Assign) and other.lineno == line_no and ast.dump(other) == ast.dump(node)
+        for other in ast.walk(tree)
     )
 
 
@@ -281,9 +349,11 @@ def generate_fix_instruction(
     """Generate a Claude-compatible fix instruction for one finding.
 
     For a known template rule the function also supplies the exact code
-    replacement so the caller can apply it without an LLM. A credential with
-    no top-level ``import os`` above it, and an import line that is not a
-    single unused name, are left as ``llm`` findings.
+    replacement so the caller can apply it without an LLM. A credential is
+    replaced only when its line is a lone ``name = "..."`` assignment to a
+    credential name and ``os`` is safely the ``os`` module there. Other
+    credentials, and import lines that are not a single unused name, are left
+    as ``llm`` findings.
 
     Args:
         finding:        A single finding dict.
@@ -380,12 +450,10 @@ def generate_fix_instruction(
         # Extract the variable name from the source line if possible
         var_name = _extract_var_name(source_line)
         env_var = var_name.upper() if var_name else "SECRET_VALUE"
-        if _imports_os_before(source, line_no):
+        if _imports_os_before(source, line_no) and _is_lone_credential_assignment(source, line_no, source_line):
             fix_type = "auto"
-            if var_name:
-                indent = len(source_line) - len(source_line.lstrip())
-                indent_str = source_line[:indent]
-                template_fix = indent_str + f'{var_name} = os.environ.get("{env_var}", "")'
+            indent_str = source_line[: len(source_line) - len(source_line.lstrip())]
+            template_fix = indent_str + f'{var_name} = os.environ.get("{env_var}", "")'
         instruction = (
             f"Move the hardcoded credential to an environment variable. "
             f'Replace the literal with os.environ.get("{env_var}") '
