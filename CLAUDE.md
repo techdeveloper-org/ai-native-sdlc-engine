@@ -3,7 +3,7 @@
 **Project:** AI-Native SDLC Engine
 **Version:** 2.7.14
 **Type:** LangGraph Orchestration Pipeline with Call Graph Intelligence + Template Fast-Path
-**Last Updated:** 2026-12-25
+**Last Updated:** 2026-12-26
 
 ---
 
@@ -493,7 +493,7 @@ See environment variables in `.env.example`:
 
 ---
 
-**Last Updated:** 2026-12-25
+**Last Updated:** 2026-12-26
 
 
 <!-- execution-insight- -->
