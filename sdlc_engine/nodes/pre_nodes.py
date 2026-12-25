@@ -77,39 +77,6 @@ def step0_project_context_node(state: FlowState) -> Dict[str, Any]:
         }
 
 
-def step0_callgraph_snapshot_node(state: FlowState) -> Dict[str, Any]:
-    """Step 0.1: Pre-flight - Capture initial call graph baseline.
-
-    Calls snapshot_call_graph() to create a pre-change baseline that Step 11
-    can diff against to detect breaking changes.
-    Fail-open: never blocks the pipeline.
-    """
-    import time as _t
-
-    _start = _t.time()
-    try:
-        from sdlc_engine.analysis.call_graph_analyzer import snapshot_call_graph
-
-        project_root = state.get("project_root", ".")
-        snapshot = snapshot_call_graph(project_root)
-
-        elapsed = (_t.time() - _start) * 1000
-        return {
-            "step0_callgraph_snapshot": snapshot,
-            "step0_callgraph_available": bool(snapshot),
-            "step0_callgraph_time_ms": round(elapsed, 1),
-        }
-    except Exception as e:
-        elapsed = (_t.time() - _start) * 1000
-        logger.debug("[v2] Initial callgraph snapshot skipped: %s" % str(e))
-        return {
-            "step0_callgraph_snapshot": None,
-            "step0_callgraph_available": False,
-            "step0_callgraph_error": str(e),
-            "step0_callgraph_time_ms": round(elapsed, 1),
-        }
-
-
 def sdlc_init_node(state: FlowState) -> Dict[str, Any]:
     """
     Bridge: Map session_path (from Level 1) to session_dir (used by steps).

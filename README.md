@@ -3,7 +3,7 @@
 > **The Universal, Model-Agnostic Zero-Debt SDLC Automation Framework**
 > *Automate the entire software engineering lifecycle — from task planning to merged PR — with continuous technical debt auto-remediation across any AI model, IDE, terminal, or CI/CD pipeline.*
 
-**Version:** 2.7.11 | **Last Updated:** 2026-12-25
+**Version:** 2.7.12 | **Last Updated:** 2026-12-25
 
 [![Version](https://img.shields.io/badge/Version-2.1.1-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-green)](https://python.org)
@@ -28,7 +28,7 @@ Traditional AI coding assistants (Copilot, Cursor) operate line-by-line or funct
 
 The **AI-Native SDLC Engine** automates the entire lifecycle end-to-end:
 1. **Pre-Flight Guard**: Validates Unicode, UTF-8 encodings, and environment paths.
-2. **Codebase Archaeology & Call Graph Scan**: Scans ASTs across 4 languages (Python, Java, TypeScript, Kotlin) to discover blast radiuses, hot nodes, and danger zones *before* changing code.
+2. **Codebase Archaeology & Call Graph Scan**: Builds a call graph (Python by AST; Java, TypeScript and Kotlin approximately, by regular expressions) to report callers, hot nodes and danger zones *before* changing code.
 3. **Adaptive Planning & Prompt Assembly**: Scores complexity on a 1–25 scale, detects fast-paths, and builds grounded multi-agent execution bundles.
 4. **Issue Lifecycle**: Opens tracked GitHub and Jira issues automatically.
 5. **Isolated Workspace**: Provisions feature branches (`feature/ISSUE-KEY`).
@@ -47,7 +47,7 @@ The **AI-Native SDLC Engine** automates the entire lifecycle end-to-end:
 |---|:---:|:---:|:---:|:---:|
 | **Universal Model Support** | **Claude · OpenAI · Gemini · Ollama** | OpenAI only | Anthropic / OpenAI | Proprietary |
 | **Zero-Debt Auto-Remediation Loop** | **Yes (SonarQube + AST Auto-Fixer)** | — | — | — |
-| **Pre-Change Call Graph Impact Analysis** | **Yes (Python, Java, TS, Kotlin)** | — | — | — |
+| **Pre-Change Call Graph Impact Analysis** | **Yes (Python; approximate for Java, TS, Kotlin)** | — | — | — |
 | **Breaking Change Detection (Graph Diff)** | **Yes** | — | — | — |
 | **Autonomous Issue Lifecycle (GitHub + Jira)** | **Yes (Create → Sync → Close)** | — | — | — |
 | **Triad Test Suite Generation (Pos/Neg/Edge)** | **Yes** | — | Partial | — |
@@ -87,7 +87,7 @@ In typical projects, developers write features under time pressure, promising to
 The AI-Native SDLC Engine enforces **Zero-Debt by Construction**:
 - **Continuous Remediation on Every PR**: As code is implemented, the SonarQube orchestrator (`sdlc_engine/sonarqube/orchestrator.py`) runs static analysis directly against the modified files.
 - **Automated AST-Level Patching**: If cognitive complexity, code duplication, security hotspots, or bugs are flagged, `auto_fixer.py` generates an AST-level refactoring patch, applies it, and re-validates against test suites.
-- **Dead Code Pruning**: Step 0 Call Graph scanner identifies unreachable classes, unused exports, and orphan functions, ensuring obsolete code is excised before merge.
+- **Dead Code Pruning**: The call graph reports methods with no callers and methods that lost theirs; nothing is removed automatically.
 - **Extensible Quality Tooling Adapter**: Standardized `QualityGate` interfaces allow plugging in additional linters, security tools, and vulnerability scanners (SonarQube, Semgrep, Snyk, Trivy, CodeQL) without modifying core graph topology.
 
 ---
@@ -166,7 +166,7 @@ The table below provides a high-level summary of the 11 execution stages, their 
 |:---|:---|:---|:---|
 | **Stage 0 (Level 0)** | Pre-Flight Sanitization | Policies 1–4, 6 (Path, UTF-8, Unicode, Recovery, Context) | Clean workspace; backslash drive paths and `.py` UTF-8/BOM findings cleared or reported. Policy 6 is advice only and runs in Level 1. |
 | **Stage 1 (Level 1)** | Context & State Sync | Policies 5, 7–9 (History Count, Session, Budget, Context) | Session ID resolved. Policy 8 is guidance only: no spend cap. Policy 9 is report only. |
-| **Stage 2 (Level 2, Step 0)** | AST CallGraph Pre-Analysis | Policies 10–14 (CallGraph, CodeGraph, Patterns, Scripts, Decision Engine) | Complete blast radius mapped, circular dependencies flagged, risk score [1–25]. |
+| **Stage 2 (Level 2, Step 0)** | AST CallGraph Pre-Analysis | Policies 10–14 (CallGraph, CodeGraph, Patterns, Scripts, Decision Engine) | Callers of the files the task names reported with a low, medium or high risk. Circular dependencies are not detected. |
 | **Stage 3 (Level 2, Step 1)** | Planning & Model Routing | Policies 15–20 (Plan Mode, Breakdown, Models, Anti-Hallucination, Consultation, Prompt) | **BLOCKING**: Plan approved first, atomic subtasks in `task.md`, zero hallucinated APIs. |
 | **Stage 4 (Level 2, Steps 2-3)** | Workspace & Issue Lifecycle | Policies 21–25 (GitHub Issue, MCP, File Sandboxing, Progress, Failure KB) | **BLOCKING**: GitHub Issue `#N` linked, MCP servers verified, protected files locked. |
 | **Stage 5 (Level 2, Step 4)** | Implementation & DB Evolution | Policies 26–32 (Clean Arch, Tool Opt, Parallel, Docstrings, Standards, DB, Error Recovery) | Clean Architecture/SRP, Level 2.2 Docstrings, zero inline narration, expand-contract DB. |
@@ -214,7 +214,7 @@ The following sections explain the exact chronological execution order across ea
 
 | Step # | Policy Specification | Execution Class | Enforced Rule & Invariant | Downstream Output / Handoff |
 |:---:|:---|:---:|:---|:---|
-| **10** | [`policies/callgraph-analysis-policy.md`](policies/callgraph-analysis-policy.md) | Transformative | Scans multi-language ASTs (Python, Java, TS, Go) to map callers, callees, and complete blast radius. | Call-graph impact matrix |
+| **10** | [`policies/callgraph-analysis-policy.md`](policies/callgraph-analysis-policy.md) | Report only | Maps callers for Python (AST) and, approximately, Java, TS and Kotlin; unread files are listed. Nothing is blocked. | Call-graph impact matrix |
 | **11** | [`policies/code-graph-analysis-policy.md`](policies/code-graph-analysis-policy.md) | Guardrail | Computes afferent/efferent coupling metrics and flags circular dependencies before code is touched. | Structural dependency graph |
 | **12** | [`policies/cross-project-patterns-policy.md`](policies/cross-project-patterns-policy.md) | Transformative | Scans sibling repositories for approved organizational patterns (JWT auth, error wrappers, DTO patterns). | Proven pattern snippets |
 | **13** | [`policies/architecture-script-mapping-policy.md`](policies/architecture-script-mapping-policy.md) | Transformative | Maps architectural intent deterministically to vetted automation scripts (Flyway, Liquibase, OpenAPI gen). | Resolved executable scripts |
@@ -302,7 +302,7 @@ The following sections explain the exact chronological execution order across ea
 * **Chronological Position**: **Step 10 (T = 9)**. Pull Request creation, peer review, and performance verification.
 * **Why this order?**: Once code is safely committed on the feature branch, it must be validated under automated PR review, latency SLA benchmarking, and human escalation gates prior to merge.
 * **Execution Sequence**:
-  1. [`policies/pr-code-review-policy.md`](policies/pr-code-review-policy.md) pushes the branch, opens a GitHub PR, attaches AST call-graph diffs, and runs automated multi-agent code review. If review comments require modifications, the engine loops back to Stage 5.
+  1. [`policies/pr-code-review-policy.md`](policies/pr-code-review-policy.md) pushes the branch, opens a GitHub PR, runs automated multi-agent code review, and compares the call graph before and after (after the merge when auto-merge is on; the diff is not attached to the PR). If review comments require modifications, the engine loops back to Stage 5.
   2. [`policies/human-in-the-loop-escalation-policy.md`](policies/human-in-the-loop-escalation-policy.md) computes GACS confidence ($\ge 0.85$); halts for explicit human approval on destructive DDL or production deployment.
   3. [`policies/performance-benchmark-policy.md`](policies/performance-benchmark-policy.md) runs latency benchmark (p95 degradation $\le 1.05\times$), 10-minute memory soak tests, and time complexity checks.
   4. [`policies/issue-closure-policy.md`](policies/issue-closure-policy.md) verifies the merge commit SHA, checks acceptance criteria against AST, and transitions the GitHub issue and Jira ticket to Closed.
@@ -484,7 +484,7 @@ The engine operates under **47 autonomous governance policies** housed in [`poli
 | Policy & Specification | Core Behavioral Rule | Practical Real-World Example |
 |---|---|---|
 | [`policies/database-migration-policy.md`](policies/database-migration-policy.md) | Mandates zero-downtime expand-contract schema evolution, throttled backfills ($\le 1,000$ rows/batch), and companion rollback scripts. | Rejects direct `DROP COLUMN` in production migrations; requires adding new columns as nullable, dual-writing, and dropping old structures in release $N+1$. |
-| [`policies/callgraph-analysis-policy.md`](policies/callgraph-analysis-policy.md) | Scans codebase ASTs across 4 languages to compute blast radius before touching code. | When modifying `UserService.authenticate()`, the call graph detects that 14 controllers and 3 batch jobs depend on it, automatically flagging them for regression testing. |
+| [`policies/callgraph-analysis-policy.md`](policies/callgraph-analysis-policy.md) | Reports callers before code is changed and removed or changed methods after the merge; Python by AST, Java, TS and Kotlin approximately. Report only. | A task naming `user_service.py` puts the callers of its methods in the implementation prompt. Nothing is flagged for regression testing automatically. |
 | [`policies/code-graph-analysis-policy.md`](policies/code-graph-analysis-policy.md) | Generates structural knowledge graph nodes, edges, and coupling metrics at Step 3.0.1. | Analyzes coupling metrics (Afferent/Efferent coupling) and identifies circular package dependencies before new classes are committed. |
 | [`policies/architecture-script-mapping-policy.md`](policies/architecture-script-mapping-policy.md) | Maps high-level architecture decisions deterministically to runnable scripts. | Ensures that when a task requires a database schema migration, the engine invokes `flyway_migrate.py` rather than improvising manual SQL executions. |
 | [`policies/cross-project-patterns-policy.md`](policies/cross-project-patterns-policy.md) | Scans proven architectural patterns across sibling repositories. | Automatically applies the organization's approved JWT + Refresh Token rotation pattern rather than inventing a custom, untested token approach. |
@@ -700,7 +700,7 @@ Heartfelt thanks to the creators, maintainers, and foundations behind the founda
 |:---|:---|:---|
 | **[LangGraph](https://github.com/langchain-ai/langgraph)** | Harrison Chase & [LangChain, Inc.](https://langchain.com) | The core cyclic state-machine engine orchestrating our 10-stage execution pipeline and human-in-the-loop nodes. |
 | **[Model Context Protocol (MCP)](https://modelcontextprotocol.io/)** | [Anthropic Team](https://anthropic.com) | The open protocol standard enabling client-server decoupling for tools, resources, and external integrations. |
-| **[NetworkX](https://networkx.org/)** | Aric Hagberg, Dan Schult, Pieter Swart & [NetworkX Developers](https://github.com/networkx/networkx) | Multi-language in-memory AST call-graph construction, PageRank, cycle detection, and blast radius calculation. |
+| **[NetworkX](https://networkx.org/)** | Aric Hagberg, Dan Schult, Pieter Swart & [NetworkX Developers](https://github.com/networkx/networkx) | In-memory code graph analysis for the complexity score. The call graph itself does not use it. |
 | **[Lizard](https://github.com/terryyin/lizard)** | Terry Yin & [Lizard Community](https://github.com/terryyin/lizard/graphs/contributors) | Polyglot cyclomatic and cognitive complexity analysis across Python, Java, JavaScript, TypeScript, Go, and C++. |
 | **[GitPython](https://github.com/gitpython-developers/GitPython)** | Sebastian Thiel & [GitPython Developers](https://github.com/gitpython-developers/GitPython) | Low-level programmatic Git plumbing, branch checkout isolation, and commit hash verification. |
 | **[PyGithub](https://github.com/PyGithub/PyGithub)** | Vincent Jacques & [PyGithub Community](https://github.com/PyGithub/PyGithub) | Programmatic GitHub v3 REST API wrapper powering our Issue-First policy and automated PR reviews. |

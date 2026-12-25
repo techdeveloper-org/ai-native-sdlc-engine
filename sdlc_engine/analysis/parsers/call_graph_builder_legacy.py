@@ -92,6 +92,85 @@ MAX_FILE_SIZE_KB = 100
 # silent no-op -- the exact trap issue #265 exists to close.
 _MODULE_DEFAULT = object()
 
+# Source extensions no parser reads; files with them are listed as not analyzed.
+UNSUPPORTED_SOURCE_EXTENSIONS = frozenset(
+    ".js .jsx .mjs .cjs .go .rs .c .cc .cpp .h .hpp .cs .rb .php .swift .scala".split()
+)
+
+_CALL_PATTERN = re.compile(r"(\w+)\.(\w+)\s*\(")
+_COMMENT_OR_STRING = re.compile(
+    r'//[^\n]*|/\*.*?\*/|""".*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`',
+    re.DOTALL,
+)
+_BODY_START = re.compile(r"([^{}=;]*?)([{=])")
+
+
+def _mask_comments_and_strings(source):
+    """Blank comments and string literals, keeping every offset and newline."""
+    return _COMMENT_OR_STRING.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), source)
+
+
+def _body_span(masked, position, is_arrow):
+    """Return (start, end) of the function body following a signature, or None.
+
+    Args:
+        masked: Source with comments and strings blanked.
+        position: Offset at or after the end of the signature.
+        is_arrow: True when position follows an arrow, whose body may be a
+            bare expression.
+    """
+    if is_arrow:
+        opening = re.compile(r"\s*").match(masked, position).end()
+        brace = masked[opening : opening + 1] == "{"
+    else:
+        head = _BODY_START.match(masked, position)
+        if not head or re.search(r"\b(?:fun|function)\b", head.group(1)):
+            return None
+        opening = head.start(2)
+        brace = head.group(2) == "{"
+        if not brace:
+            opening = re.compile(r"\s*").match(masked, opening + 1).end()
+    if not brace:
+        newline = masked.find("\n", opening)
+        return (opening, newline if newline >= 0 else len(masked))
+    depth = 0
+    for index in range(opening, len(masked)):
+        if masked[index] == "{":
+            depth += 1
+        elif masked[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return (opening, index + 1)
+    return (opening, len(masked))
+
+
+def _regex_call_edges(source, signatures):
+    """Build receiver.method() edges, each attributed to its innermost function.
+
+    Calls outside every known function body keep the caller "unknown". Calls in
+    comments and string literals are ignored, and bare calls are not captured.
+
+    Args:
+        source: File text.
+        signatures: List of (position, fqn, is_arrow) per function definition.
+
+    Returns:
+        list: Call edge dicts.
+    """
+    masked = _mask_comments_and_strings(source)
+    spans = []
+    for position, fqn, is_arrow in signatures:
+        span = _body_span(masked, position, is_arrow)
+        if span:
+            spans.append((span[0], span[1], fqn))
+    edges = []
+    for match in _CALL_PATTERN.finditer(masked):
+        enclosing = [s for s in spans if s[0] <= match.start() < s[1]]
+        caller = min(enclosing, key=lambda s: s[1] - s[0])[2] if enclosing else "unknown"
+        line = masked[: match.start()].count("\n") + 1
+        edges.append(make_call_edge(caller, "%s.%s" % match.groups(), line, "method_call"))
+    return edges
+
 
 class CallGraphBuilder:
     """Builds a complete call graph from Python source files.
@@ -112,6 +191,7 @@ class CallGraphBuilder:
         """
         self.project_root = Path(project_root)
         self.max_files = MAX_FILES if max_files is _MODULE_DEFAULT else max_files
+        self.skipped = []
 
     def build(self):
         """Build the complete call graph.
@@ -120,12 +200,16 @@ class CallGraphBuilder:
             CallGraph instance with all nodes, edges, and computed paths.
         """
         graph = CallGraph()
+        self.skipped = self._unsupported_files()
         py_files = self._discover_files()
 
         for py_file in py_files:
             visitor = self._analyze_file(py_file)
             if visitor:
                 graph.add_file_results(visitor)
+            else:
+                self._skip(py_file, "parse_error")
+        graph.skipped_files = sorted(self.skipped, key=lambda s: s["file"])
 
         # Resolve call targets to known FQNs
         graph.resolve_edges()
@@ -153,12 +237,34 @@ class CallGraphBuilder:
                 try:
                     size_kb = src_file.stat().st_size / 1024
                     if size_kb > MAX_FILE_SIZE_KB:
+                        self._skip(src_file, "over_%dkb" % MAX_FILE_SIZE_KB)
                         continue
                 except OSError:
                     continue
                 found.append(src_file)
             if cap is not None and len(found) >= cap:
                 break
+        return found
+
+    def _skip(self, src_file, reason):
+        """Record a source file the graph does not cover.
+
+        Args:
+            src_file: Path of the file.
+            reason: Short machine-readable reason.
+        """
+        rel_path = "/".join(self._relative_parts(src_file))
+        self.skipped.append({"file": rel_path, "reason": reason})
+
+    def _unsupported_files(self):
+        """List source files written in a language no parser reads."""
+        found = []
+        for folder, dirs, files in os.walk(self.project_root):
+            dirs[:] = [d for d in dirs if d not in EXCLUDED_DIRS]
+            for name in files:
+                if os.path.splitext(name)[1].lower() in UNSUPPORTED_SOURCE_EXTENSIONS:
+                    rel_path = os.path.relpath(os.path.join(folder, name), self.project_root)
+                    found.append({"file": rel_path.replace(os.sep, "/"), "reason": "unsupported_language"})
         return found
 
     def _relative_parts(self, src_file):
@@ -293,6 +399,8 @@ class CallGraphBuilder:
             cls_name = m.group(1)
             class_positions.append((m.start(), cls_name))
 
+        signatures = []
+
         def _owner_at(pos):
             """Return the class name that owns the code at position pos."""
             owner = None
@@ -321,6 +429,7 @@ class CallGraphBuilder:
             else:
                 fqn = "%s::%s" % (rel_path, method_name)
 
+            signatures.append((m.end() - 1, fqn, False))
             line = source[: m.start()].count("\n") + 1
             visibility = "+"  # all captured methods have explicit visibility keyword
 
@@ -345,19 +454,7 @@ class CallGraphBuilder:
 
         # --- Call detection ---
         # Matches: receiver.method( patterns
-        call_pat = re.compile(r"(\w+)\.(\w+)\s*\(")
-        for m in call_pat.finditer(source):
-            receiver = m.group(1)
-            method = m.group(2)
-            line = source[: m.start()].count("\n") + 1
-            visitor.edges.append(
-                make_call_edge(
-                    "unknown",
-                    "%s.%s" % (receiver, method),
-                    line,
-                    "method_call",
-                )
-            )
+        visitor.edges.extend(_regex_call_edges(source, signatures))
 
         return visitor
 
@@ -457,6 +554,8 @@ class CallGraphBuilder:
             }
         )
 
+        signatures = []
+
         for m in method_pat.finditer(source):
             method_name = m.group(1)
             if method_name in _TS_KEYWORDS:
@@ -479,6 +578,7 @@ class CallGraphBuilder:
             else:
                 fqn = "%s::%s" % (rel_path, method_name)
 
+            signatures.append((m.end() - 1, fqn, False))
             line = source[: m.start()].count("\n") + 1
             visibility = "-" if method_name.startswith("_") else "+"
 
@@ -527,6 +627,7 @@ class CallGraphBuilder:
             else:
                 fqn = "%s::%s" % (rel_path, method_name)
 
+            signatures.append((m.end(), fqn, True))
             # Skip if already added by method_pat
             existing_ids = {mth["id"] for mth in visitor.methods}
             if fqn in existing_ids:
@@ -567,6 +668,7 @@ class CallGraphBuilder:
                         params.append(p.split(":")[0].split("=")[0].strip())
 
             fqn = "%s::%s" % (rel_path, func_name)
+            signatures.append((m.end(), fqn, False))
             existing_ids = {mth["id"] for mth in visitor.methods}
             if fqn in existing_ids:
                 continue
@@ -585,19 +687,7 @@ class CallGraphBuilder:
             )
 
         # --- Call detection ---
-        call_pat = re.compile(r"(\w+)\.(\w+)\s*\(")
-        for m in call_pat.finditer(source):
-            receiver = m.group(1)
-            method = m.group(2)
-            line = source[: m.start()].count("\n") + 1
-            visitor.edges.append(
-                make_call_edge(
-                    "unknown",
-                    "%s.%s" % (receiver, method),
-                    line,
-                    "method_call",
-                )
-            )
+        visitor.edges.extend(_regex_call_edges(source, signatures))
 
         return visitor
 
@@ -672,6 +762,8 @@ class CallGraphBuilder:
 
         _KT_KEYWORDS = frozenset({"if", "else", "for", "while", "when", "return"})
 
+        signatures = []
+
         for m in fun_pat.finditer(source):
             func_name = m.group(1)
             if func_name in _KT_KEYWORDS:
@@ -694,6 +786,7 @@ class CallGraphBuilder:
             else:
                 fqn = "%s::%s" % (rel_path, func_name)
 
+            signatures.append((m.end(), fqn, False))
             line = source[: m.start()].count("\n") + 1
             visibility = "-" if func_name.startswith("_") else "+"
 
@@ -716,19 +809,7 @@ class CallGraphBuilder:
                         break
 
         # --- Call detection ---
-        call_pat = re.compile(r"(\w+)\.(\w+)\s*\(")
-        for m in call_pat.finditer(source):
-            receiver = m.group(1)
-            method = m.group(2)
-            line = source[: m.start()].count("\n") + 1
-            visitor.edges.append(
-                make_call_edge(
-                    "unknown",
-                    "%s.%s" % (receiver, method),
-                    line,
-                    "method_call",
-                )
-            )
+        visitor.edges.extend(_regex_call_edges(source, signatures))
 
         return visitor
 
@@ -745,8 +826,11 @@ def build_call_graph(project_path):
         project_path: String or Path to project root.
 
     Returns:
-        CallGraph instance, or None on failure.
+        CallGraph instance, or None on failure or when the root is not a
+        directory.
     """
+    if not Path(project_path).is_dir():
+        return None
     try:
         builder = CallGraphBuilder(project_path)
         return builder.build()

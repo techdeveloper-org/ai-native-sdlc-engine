@@ -104,10 +104,15 @@ def step4_implementation_note(state: FlowState) -> Dict[str, Any]:
     # --- CallGraph: Snapshot before change + implementation context ---
     pre_change_graph = {}
     call_context = {}
+    caller_note = ""
     suggested_tests = []
     _dep_result = None
     try:
-        from sdlc_engine.analysis.call_graph_analyzer import get_implementation_context, snapshot_call_graph
+        from sdlc_engine.analysis.call_graph_analyzer import (
+            describe_callers,
+            get_implementation_context,
+            snapshot_call_graph,
+        )
 
         project_root = state.get("project_root", ".")
         target_files = state.get("step1_files_affected", []) or state.get("step1_target_files", [])
@@ -118,6 +123,7 @@ def step4_implementation_note(state: FlowState) -> Dict[str, Any]:
         # Get implementation context
         if target_files:
             call_context = get_implementation_context(project_root, target_files)
+            caller_note = describe_callers(pre_change_graph, project_root, target_files)
             suggested_tests = call_context.get("suggested_test_scope", [])
             if call_context.get("call_graph_available"):
                 logger.info(
@@ -218,7 +224,7 @@ def step4_implementation_note(state: FlowState) -> Dict[str, Any]:
         4,
         "Implementation Execution",
         _with_llm_fallback,
-        state,
+        {**state, "step4_caller_note": caller_note},
         fallback_result={
             "step4_implementation_status": "ERROR",
             "step4_tasks_executed": 0,
@@ -418,6 +424,16 @@ def step5_pull_request_node(state: FlowState) -> Dict[str, Any]:
             if impact_review.get("call_graph_available"):
                 result["step5_impact_review"] = impact_review
                 result["step5_risk_assessment"] = impact_review.get("risk_assessment", "safe")
+                removed = impact_review.get("removed_methods", [])
+                if removed:
+                    existing_issues = result.get("step5_review_issues", [])
+                    for entry in removed[:5]:
+                        existing_issues.append(
+                            "WARNING (CRITICAL): %s was removed or renamed and had %d caller(s): %s"
+                            % (entry["method"], entry["callers"], ", ".join(entry["caller_names"]))
+                        )
+                    result["step5_review_issues"] = existing_issues
+                    logger.warning("[v2] Step 5 CallGraph review: {} removed method(s) had callers", len(removed))
                 breaking = impact_review.get("breaking_changes", [])
                 if breaking:
                     result["step5_breaking_changes"] = breaking
@@ -483,6 +499,17 @@ def step5_pull_request_node(state: FlowState) -> Dict[str, Any]:
 
     except Exception as e:
         logger.debug("[v2] Step 11 quality gate skipped: {}", e)
+
+    impact = result.get("step5_impact_review") or {}
+    found = (
+        impact.get("breaking_changes")
+        or impact.get("removed_methods")
+        or result.get("step5_quality_gate_passed") is False
+    )
+    if result.get("step5_merged") and found:
+        warning = "WARNING: the PR was already merged; the call graph review and quality gate ran after the merge"
+        result["step5_review_issues"] = [*result.get("step5_review_issues", []), warning]
+        logger.warning("[v2] Step 5 {}", warning)
 
     # --- User Interaction: Generate questions for breaking changes ---
     try:

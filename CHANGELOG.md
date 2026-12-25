@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.12] - 2026-12-25
+
+### Fixed
+- The call graph analysis policy and README now say what happens: it is report only, the review and quality gate run after PR auto-merge, Java, TypeScript and Kotlin are approximate, and there is no plan-review gate, cycle detection or sampling (#399).
+- Removed or renamed methods that had callers are reported as `removed_methods`, marked CRITICAL. They are warnings and fail no gate. A warning is added when the PR was already merged (#399).
+- Java, TypeScript and Kotlin calls are attributed to their enclosing function instead of `unknown`; calls in comments and strings are no longer counted (#399).
+- Source files named in the task become the target files, and the callers of their methods are appended to the implementation prompt (#399).
+- A missing project root reports an unavailable graph. Oversize, unparsable and unsupported source files are listed in `skipped_files` (#399).
+- `analyze_project` returns `edge_counts`, the length of every list and the direct callers per method (#399).
+- The `step1_call_graph_*` and quality gate keys are declared in FlowState, so they are no longer dropped (#399).
+
+### Removed
+- The Step 0 call graph snapshot node and its `step0_callgraph_*` state keys, which nothing read (#399).
+- `sdlc_engine/nodes/call_graph_analyzer.py`, an unused copy of `sdlc_engine/analysis/call_graph_analyzer.py` (#399).
+
 ## [2.7.11] - 2026-12-25
 
 ### Fixed

@@ -1,7 +1,7 @@
 # AI-Native SDLC Engine - Project Context
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.7.11
+**Version:** 2.7.12
 **Type:** LangGraph Orchestration Pipeline with Call Graph Intelligence + Template Fast-Path
 **Last Updated:** 2026-12-25
 
@@ -20,8 +20,8 @@ AI-Native SDLC Engine is a 3-level LangGraph-based orchestration pipeline for au
 | **Status** | Active Development |
 | **Primary Location** | sdlc_engine/ |
 | **MCP Servers** | 13 servers -- all in separate repos under [techdeveloper-org](https://github.com/orgs/techdeveloper-org/repositories); 1 in-engine copy in sdlc_engine/mcp/ |
-| **Total Python Files** | ~282 (sdlc_engine/); 538 repo-wide |
-| **Test Files** | 136 (115 unit, 5 integration, 15 e2e, 1 load) |
+| **Total Python Files** | ~281 (sdlc_engine/); 538 repo-wide |
+| **Test Files** | 137 (115 unit, 5 integration, 16 e2e, 1 load) |
 | **Call Graph** | 578 classes, 3,985 methods, 4 languages (Python/Java/TS/Kotlin) |
 
 ---
@@ -160,7 +160,7 @@ Level 2: SDLC Execution Core (9 active steps: Steps 0-8)
 |   +-- github_operations/  github_pr_workflow/  helpers/   # GitHub + PR workflow helpers
 +-- policies/03-execution-system/failure-prevention/  # failure-kb.json only (read by hooks/pre_tool_enforcer/policies/failure_kb.py); the historical 00-auto-fix/01-sync/02-standards/testing subtrees do not exist on disk -- standards live only in ~/.claude/rules/ (no repo copy, #320)
 +-- k8s/                              # Kubernetes manifests (deployment, service, hpa, configmap, secret)
-+-- tests/                            # 136 test files (115 unit, 5 integration, 15 e2e, 1 load)
++-- tests/                            # 137 test files (115 unit, 5 integration, 16 e2e, 1 load)
 +-- docs/                             # ALL documentation, segregated by kind -- see docs/README.md for the index
 |   +-- policies/ (46)                # pipeline policy documentation. NOT a mirror of ~/.claude/policies/ -- see the note below
 |   +-- architecture/ (17)            # ADRs, pipeline/level design, flow diagrams, orchestration prompt
@@ -304,19 +304,20 @@ never starts (#321).
 
 ### CallGraph-Driven Pipeline Intelligence
 
-The pipeline uses a full AST-based call graph (578 classes, 3,985 methods) to make
+The pipeline uses a static call graph (578 classes, 3,985 methods) to make
 informed decisions at critical steps instead of blind code generation.
-CallGraph now supports 4 languages: Python (full AST), Java, TypeScript, Kotlin (regex-based).
+CallGraph covers 4 languages: Python (full AST), and Java, TypeScript, Kotlin approximately (regex-based).
+It is report only -- see `policies/callgraph-analysis-policy.md`.
 
 ```
-Step 0 (Pre-Analysis): analyze_impact_before_change() -> risk_level, danger_zones, affected_methods
+Step 1 (Planning): analyze_impact_before_change() -> risk_level, danger_zones, affected_methods
                           Planner knows what could break BEFORE suggesting changes
 
 Step 4 (Implementation & Code Generation):  snapshot_call_graph() + get_implementation_context()
                  Captures pre-change state + injects caller/callee awareness
 
-Step 5 (Pull Request & Automated Review): review_change_impact() -> compare before/after graphs
-                 Detects breaking changes, orphaned methods, risk assessment
+Step 5 (after the PR merge): review_change_impact() -> compare before/after graphs
+                 Reports changed signatures, removed and orphaned methods, risk assessment
 ```
 
 Key module: `sdlc_engine/analysis/call_graph_analyzer.py`
@@ -332,7 +333,7 @@ later-phase decisions after an earlier phase has already modified files.  The fu
 back through priority order: fresh scan (if stale) -> step4_pre_change_graph ->
 pre_analysis_result -> fresh scan (nothing cached).
 
-UML diagrams (13 types) also consume CallGraph as single data source via adapters
+Some UML generators build their own CallGraph via adapters
 in `uml_generators.py`, replacing duplicate AST analysis.
 
 ### Execution Modes
@@ -429,7 +430,7 @@ RUN_LOAD_TESTS=1 pytest tests/load/
 pytest tests/test_secrets_manager.py tests/test_audit_logger.py
 
 # CallGraph tests
-pytest tests/test_call_graph_builder.py tests/test_call_graph_analyzer.py
+pytest tests/test_call_graph_analyzer.py tests/e2e/test_callgraph_analysis_policy.py
 
 # With coverage report
 pytest tests/ --cov=sdlc_engine --cov-report=html:docs/coverage

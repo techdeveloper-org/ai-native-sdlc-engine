@@ -90,6 +90,7 @@ def step4_implementation_execution(state: FlowState) -> Dict[str, Any]:
         step1_execution_prompt      - base implementation prompt (fallback)
         step4_execution_prompt     - override from wrapper if set
         step5_review_issues        - populated on retry attempts
+        step4_caller_note          - callers of the target files' methods, appended to the prompt
 
     State keys produced (always present in return dict):
         step4_implementation_status  - "SUCCESS" | "ERROR"
@@ -170,6 +171,10 @@ def step4_implementation_execution(state: FlowState) -> Dict[str, Any]:
             result["step4_execution_time_ms"] = (time.time() - step_start) * 1000
             logger.error("[Step10] {}", result["step4_error"])
             return result
+
+        caller_note = state.get("step4_caller_note") or ""
+        if caller_note and caller_note not in final_prompt:
+            final_prompt = "%s\n\n%s" % (final_prompt, caller_note)
 
         # --- Invoke LLM ---
         silence_interval = env_optional_seconds("STEP10_LLM_SILENCE")

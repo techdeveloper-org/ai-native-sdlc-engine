@@ -131,8 +131,9 @@ def analyze_project(project_root: str, files: list[str] | None = None, task: str
         compact = {
             key: (value[:_MAX_ITEMS] if isinstance(value, list) else value)
             for key, value in (impact or {}).items()
-            if isinstance(value, (str, int, float, bool, list))
+            if isinstance(value, (str, int, float, bool, list, dict))
         }
+        compact["totals"] = {key: len(value) for key, value in (impact or {}).items() if isinstance(value, list)}
         return {"complexity_1_to_10": calculate_complexity(str(root)), "impact": compact}
 
 

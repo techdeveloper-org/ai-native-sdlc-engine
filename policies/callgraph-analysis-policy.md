@@ -1,163 +1,139 @@
 # CallGraph Analysis Policy
 
-**Version:** 1.0.0
+**Version:** 2.0.0
 **Priority:** HIGH
-**Status:** ACTIVE
-**Updated:** 2026-03-18
+**Status:** ACTIVE (report only)
+**Updated:** 2026-12-25
 
 ---
 
 ## Purpose
 
-Defines how the AST-based CallGraph drives intelligent decision-making at 3 critical
-pipeline steps (2, 10, 11). The CallGraph provides structural code understanding so
-the pipeline knows what could break BEFORE suggesting changes, captures pre-change
-state during implementation, and detects breaking changes AFTER changes.
+The pipeline builds a static call graph of the project and uses it to tell the
+planner and the implementer what depends on the code being changed, and to report
+what a change broke. It is a report: no call graph result blocks a plan, a change
+or a merge.
 
 ---
 
-## CallGraph Data Source
+## Data Source
 
-### Builder: `call_graph_builder.py`
+`build_call_graph()` in
+`sdlc_engine/analysis/parsers/call_graph_builder_legacy.py`. A project root that
+is not a directory gives no graph, and every analysis result then says
+`call_graph_available: false`.
 
-Constructs a full AST-based call graph with class context:
+| Language | Files | How calls are found |
+|----------|-------|---------------------|
+| Python | `.py` | `ast` parsing |
+| Java | `.java` | Regular expressions |
+| TypeScript | `.ts`, `.tsx` | Regular expressions |
+| Kotlin | `.kt` | Regular expressions |
 
-| Metric | Value |
-|--------|-------|
-| Classes tracked | 578+ |
-| Methods tracked | 3,985+ |
-| Languages | 4 (Python, Java, TypeScript, Kotlin) |
+For Java, TypeScript and Kotlin the result is approximate. Only calls written as
+`receiver.method()` are seen, so a bare `method()` call is not counted. Calls in
+comments and string literals (template expressions included) are ignored. Each
+call is attributed to the innermost function body found around it; a call outside
+every body found has the caller `unknown`. Constructors are not recognised as
+functions.
 
-### Language Support
+Files the graph does not cover are listed in `skipped_files` (first 50) and
+counted in `skipped_files_count`:
 
-| Language | Method | Accuracy |
-|----------|--------|----------|
-| Python | Full AST parsing (`ast.parse()`) | HIGH |
-| Java | Regex-based class/method detection | MEDIUM |
-| TypeScript | Regex-based class/function detection | MEDIUM |
-| Kotlin | Regex-based class/fun detection | MEDIUM |
+| Reason | Meaning |
+|--------|---------|
+| `over_100kb` | A supported file larger than 100 KB |
+| `parse_error` | A Python file that does not parse, or a file that could not be read |
+| `unsupported_language` | `.js .jsx .mjs .cjs .go .rs .c .cc .cpp .h .hpp .cs .rb .php .swift .scala` |
 
----
+Folders such as `.git`, `node_modules`, `venv`, `dist` and `build` are not read
+and not listed. `CLAUDE_CG_MAX_FILES` caps the number of files read (no cap by
+default); files beyond the cap are not listed. There is no sampling of large
+graphs.
 
-## Step Integration
-
-### Step 2: Plan Execution (Pre-Change Impact Analysis)
-
-**Function:** `analyze_impact_before_change(task_description, affected_files)`
-
-**What it does:**
-1. Identifies methods that will be affected by the planned change
-2. Traces callers/callees of affected methods (2 levels deep)
-3. Calculates risk level based on:
-   - Number of affected methods
-   - Depth of call chain
-   - Whether public API methods are touched
-4. Identifies "danger zones" (highly-connected methods)
-
-**Output:**
-
-| Field | Type | Content |
-|-------|------|---------|
-| `step2_impact_analysis` | dict | risk_level, danger_zones, affected_methods |
-| `step2_plan_validated` | bool | Whether plan accounts for all affected areas |
-
-**Risk Levels:**
-
-| Risk | Criteria | Action |
-|------|----------|--------|
-| LOW | < 5 affected methods, no public API | Proceed normally |
-| MEDIUM | 5-15 affected methods OR 1 public API | Add to plan review |
-| HIGH | > 15 affected methods OR 3+ public APIs | Mandatory plan review |
+A callee is bound to a definition with confidence `high`, `ambiguous` or `none`.
+Every result that counts callers gives the high-confidence count separately.
 
 ---
 
-### Step 10: Implementation (Context Injection)
+## Where It Runs
 
-**Functions:**
-- `snapshot_call_graph()` - Captures pre-change state
-- `get_implementation_context(files)` - Returns caller/callee context
+### Step 0: Pre-Analysis
 
-**What it does:**
-1. Takes a snapshot of the current call graph BEFORE any code changes
-2. For each file being modified, injects:
-   - Direct callers of modified methods
-   - Direct callees of modified methods
-   - Class hierarchy context
-3. Suggests test scope based on affected call paths
+`get_orchestration_context()` scans the whole project and puts hot nodes, leaf
+nodes and a complexity adjustment (+2, 0 or -1) in `call_graph_metrics`. The scan
+is skipped when `WORKFLOW_FAST_MODE=1`, or by default when
+`combined_complexity_score` is below 8; `WORKFLOW_FAST_MODE=0` forces it. The
+template fast path skips it too.
 
-**Output:**
+### Step 1: Planning
 
-| Field | Type | Content |
-|-------|------|---------|
-| `step10_pre_change_graph` | dict | Full graph snapshot |
-| `step10_call_context` | dict | Per-file caller/callee info |
-| `step10_suggested_test_scope` | list | Methods that need testing |
+`analyze_impact_before_change(project_root, target_files, task_description)`.
+The target files are the source files the task text names that exist in the
+project (a bare file name must be at the root or unique); they are stored in
+`step1_target_files`. When the task names none, the figures cover the whole
+project. This scan is not affected by `WORKFLOW_FAST_MODE`.
 
----
+| Per-method risk | High-confidence callers, direct and indirect |
+|-----------------|----------------------------------------------|
+| low | 0-2 |
+| medium | 3-7 |
+| high | 8 or more |
 
-### Step 11: Code Review (Post-Change Impact Detection)
+The overall `risk_level` is `high` when a method has 5 or more such callers,
+`medium` when one has 3 or 4, otherwise `low`. State keys:
+`step1_call_graph_risk_level`, `step1_call_graph_danger_zones_count`,
+`step1_call_graph_affected_methods_count`. No risk level requires a plan review.
 
-**Function:** `review_change_impact(pre_graph, post_graph)`
+### Step 4: Implementation
 
-**What it does:**
-1. Compares pre-change and post-change call graphs
-2. Detects breaking changes:
-   - Removed methods that have callers
-   - Changed method signatures
-   - Orphaned methods (no callers after change)
-   - New circular dependencies
-3. Generates risk assessment
+- `snapshot_call_graph()` stores the graph before the change in
+  `step4_pre_change_graph`.
+- With target files, `get_implementation_context()` fills `step4_call_context`
+  and `step4_suggested_test_scope` (the pipeline runs no tests from it), and the
+  direct high-confidence callers of the methods in those files are appended to
+  the implementation prompt.
 
-**Output:**
+### Step 5: Review, after the merge
 
-| Field | Type | Content |
-|-------|------|---------|
-| `step11_impact_review` | dict | Comparison results |
-| `step11_breaking_changes` | list | Detected breaking changes |
-| `step11_risk_assessment` | str | "safe", "caution", "risky" |
+`review_change_impact(project_root, modified_files, pre_change_snapshot)` and the
+quality gate run **after** the pull request is created and, with
+`STEP11_AUTO_MERGE` unset or `1`, **after it is merged**. They cannot stop that
+merge. When the PR was merged and something was found, a warning saying so is
+added to `step5_review_issues`. Set `STEP11_AUTO_MERGE=0` to merge by hand after
+reading the result. The review runs only when the PR step ran and Step 4
+reported modified files. The result is in `step5_impact_review`:
 
-**Breaking Change Categories:**
+| Field | Content |
+|-------|---------|
+| `breaking_changes` | Methods in modified files whose parameter list changed and that have callers |
+| `removed_methods` | Methods anywhere in the snapshot that are gone and had a caller that still exists, marked `CRITICAL` |
+| `orphaned_methods` | Methods in modified files that were called before and are not now |
+| `new_edges`, `removed_edges` | Call edges that appeared or disappeared |
+| `cyclomatic_change` | Average complexity before and after |
+| `risk_assessment` | `safe`, `caution` or `risky` |
 
-| Category | Severity | Example |
-|----------|----------|---------|
-| Removed public method | CRITICAL | Method deleted but has 5 callers |
-| Changed signature | HIGH | Parameter added/removed |
-| Orphaned method | MEDIUM | Method has no callers (dead code) |
-| New circular dep | HIGH | A->B->C->A cycle introduced |
-| Renamed method | MEDIUM | Method renamed without updating callers |
-
----
-
-## UML Integration
-
-The CallGraph serves as the **single data source** for 13 UML diagram types via
-adapters in `uml_generators.py`. This prevents duplicate AST analysis.
-
-| Diagram Type | CallGraph Data Used |
-|--------------|-------------------|
-| Class diagram | Class hierarchy + methods |
-| Sequence diagram | Method call chains |
-| Component diagram | Module dependencies |
-| Package diagram | Module groupings |
-| Activity diagram | Method flow |
-| (8 more types) | Various CallGraph views |
+A renamed method appears under its old name in `removed_methods`. Removed
+methods are warnings: they do not fail the quality gate. A changed signature
+does, and the gate result (`step5_quality_gate`) is itself only reported.
+Circular dependencies are not detected.
 
 ---
 
-## Fallback Behavior
+## Outside the Pipeline
 
-| Scenario | Fallback |
-|----------|----------|
-| CallGraph build fails | Skip impact analysis, proceed with warnings |
-| File not in graph | Treat as new file, no impact data |
-| Language not supported | Use regex-based detection (lower accuracy) |
-| Graph too large (>10K methods) | Sample top 1000 most-connected methods |
+The `analyze_project` tool of the plugin's MCP server returns the Step 1 analysis
+with each list cut to 30 entries, the full length of every list in `totals`, the
+edge counts, and up to five direct callers per method in `top_callers`.
+
+Some UML generators build a call graph of their own; they do not reuse the
+pipeline's.
 
 ---
 
 ## Implementation
 
-- **Builder:** `langgraph_engine/call_graph_builder.py`
-- **Analyzer:** `langgraph_engine/call_graph_analyzer.py`
-- **UML Adapter:** `langgraph_engine/uml_generators.py`
-- **Tests:** `tests/test_call_graph_builder.py`, `tests/test_call_graph_analyzer.py`
+- Builder: `sdlc_engine/analysis/parsers/call_graph_builder_legacy.py`
+- Analyzer: `sdlc_engine/analysis/call_graph_analyzer.py`
+- Tests: `tests/test_call_graph_analyzer.py`,
+  `tests/e2e/test_callgraph_analysis_policy.py`
