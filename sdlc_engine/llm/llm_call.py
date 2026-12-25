@@ -11,7 +11,7 @@ Providers:
   1. gemini      - Google Gemini API (needs GEMINI_API_KEY or GOOGLE_API_KEY)
   2. anthropic   - Anthropic API direct (needs ANTHROPIC_API_KEY)
   3. openai      - OpenAI API direct (needs OPENAI_API_KEY)
-  4. claude_cli  - Claude Code CLI (uses your Anthropic subscription)
+  4. claude_cli  - Claude Code CLI (bills its own credential; an API key beats a subscription)
   5. ollama      - Local Ollama daemon (zero-cost, runs on OLLAMA_HOST)
 
 Configuration (env vars):
@@ -167,7 +167,12 @@ class LLMProvider(ABC):
 
 
 class ClaudeCLIProvider(LLMProvider):
-    """Claude Code CLI provider (uses user's Anthropic subscription)."""
+    """Claude Code CLI provider.
+
+    The CLI inherits this process's environment and bills whichever credential it
+    picks: with ``ANTHROPIC_API_KEY`` set, ``claude -p`` uses that key rather than
+    a subscription.
+    """
 
     MODEL_MAP = {
         "fast": "haiku",
@@ -202,7 +207,8 @@ class ClaudeCLIProvider(LLMProvider):
         stops a systemically failing CLI from being called again.
 
         Args:
-            prompt: Prompt text; truncated to 10k chars to stay within CLI limits.
+            prompt: Prompt text, passed whole on stdin so no command-line length
+                limit applies.
             model: Tier key mapped to a CLI model alias via MODEL_MAP.
             temperature: Accepted for interface parity; the CLI ignores it.
             timeout: Seconds of CLI silence tolerated before the child is treated
@@ -218,15 +224,13 @@ class ClaudeCLIProvider(LLMProvider):
 
         cli_model = self.MODEL_MAP.get(model, "haiku")
 
-        if len(prompt) > 10000:
-            prompt = prompt[:10000] + "\n[truncated]"
-
         env = os.environ.copy()
         env["CLAUDE_WORKFLOW_RUNNING"] = "1"
 
         try:
             result = run_supervised(
-                [self._claude_path, "-p", "--model", cli_model, prompt],
+                [self._claude_path, "-p", "--model", cli_model],
+                input=prompt,
                 lease_interval=timeout,
                 lease_name="llm_claude_cli",
                 env=env,

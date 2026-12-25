@@ -246,6 +246,7 @@ def step4_implementation_note(state: FlowState) -> Dict[str, Any]:
         result["step4_dependency_resolution"] = _dep_result
 
     # --- Quality: SonarQube scan + auto-fix + test generation ---
+    result["step4_auto_fix_result"] = None
     try:
         from sdlc_engine.sonarqube.scanner import scan_and_report
 

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.10] - 2026-12-25
+
+### Fixed
+- The cost and token budget policy and README now say what happens: there are no spend caps, warnings, budget env vars, cost circuit breaker, turn cap or cost-based model routing, and `LLM_PROVIDER=auto` uses configured paid APIs before the `claude` CLI with no cap (#394).
+- The policy and README say that `LLM_PROVIDER=claude_cli` alone does not avoid paid billing: the `claude` CLI is handed `ANTHROPIC_API_KEY`, from the environment or the engine's config file, and bills it (#394).
+- The auto-fixer keeps every byte outside the line it edits. Before, a byte that was not UTF-8 was replaced and LF line endings became CRLF on Windows (#396).
+- The `claude_cli` provider sends the whole prompt on stdin instead of cutting it at 10,000 characters and passing it as an argument. Large prompts now use correspondingly more of your quota (#394).
+- Step 4 sends the orchestration prompt once when the system prompt and user message are identical (#394).
+- The auto-fixer only rescans the files its first scan reported, reads them from the project folder whatever the current directory, no longer edits `eval`/`exec` lines, and warns which files it rewrote and which still have findings (#394).
+- `step4_auto_fix_result` is a state field, so the fixer's outcome is no longer dropped (#394).
+- The auto-fixer rewrites a hard-coded credential only when a top-level `import os` stands above it and `os` is bound no other way, and only on a line that is nothing but a string assigned to a credential name; otherwise it is reported. A call argument or a connection string that holds a password is no longer replaced whole. Before, the rewrite could leave a module raising `NameError`, and reading the file from the project folder made that happen from any directory (#394).
+- The auto-fixer deletes an unused import only when the line imports that one name and nothing else in the current file mentions it. It no longer deletes other names on the same line, a line shifted into place by an earlier deletion, or the `import os` a credential rewrite has just started to use (#394).
+- The hook system and human escalation policies no longer say that budget ceilings or spend limits are enforced (#394).
+- A Python file that gains a UTF-8 byte order mark during Step 4 is now checked and fixed like any other, and keeps the mark. Before, its imports were not checked and every edit to it was refused or undone (#394).
+- `.env.example` and the `help llm` text give the real `auto` provider order, with the paid APIs ahead of the `claude` CLI, and no longer say the CLI uses your subscription when `ANTHROPIC_API_KEY` is set (#394).
+
 ## [2.7.9] - 2026-12-25
 
 ### Fixed

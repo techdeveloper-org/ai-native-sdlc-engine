@@ -63,15 +63,17 @@ _TEMPLATE_RULES = {
     "python:bare-except",
     "python:unused-import",
     "python:hardcoded-credentials",
-    "python:todo-comment",
-    "python:eval-exec",
 }
 
 # Rules that need LLM guidance only (no safe auto-edit)
 _LLM_ONLY_RULES = {
+    "python:eval-exec",
     "python:function-too-long",
     "python:cognitive-complexity",
 }
+
+# Names whose string value is itself the credential, matching the scanner's keywords.
+_CREDENTIAL_NAME = re.compile(r"(?i)(password|passwd|secret|api_key|apikey|token|auth)$")
 
 # OWASP Top 10 (2021) category guidance, sourced from the sibling
 # claude-global-library's application-security-core skill (SKILL.md
@@ -212,6 +214,130 @@ def plan_fixes(
 
 
 # ---------------------------------------------------------------------------
+# Edit guards
+# ---------------------------------------------------------------------------
+
+
+def _binds_os_otherwise(node: ast.AST) -> bool:
+    """Tell whether a node can make ``os`` something other than the ``os`` module.
+
+    Args:
+        node: Any node of a parsed module.
+
+    Returns:
+        True for an assignment, deletion, parameter, definition, capture or
+        import that binds ``os`` differently, and for any ``*`` import.
+    """
+    if isinstance(node, ast.alias):
+        bound = node.asname or node.name.split(".")[0]
+        return bound == "*" or (bound == "os" and (node.asname is not None or node.name.split(".")[0] != "os"))
+    if isinstance(node, ast.ImportFrom):
+        return any(alias.name == "*" or (alias.asname or alias.name) == "os" for alias in node.names)
+    if isinstance(node, ast.Name):
+        return node.id == "os" and not isinstance(node.ctx, ast.Load)
+    if isinstance(node, ast.arg):
+        return node.arg == "os"
+    return "os" in (getattr(node, "name", None), getattr(node, "rest", None))
+
+
+def _imports_os_before(source: str, line_no: int) -> bool:
+    """Tell whether ``os`` is the ``os`` module for a line that is about to use it.
+
+    Args:
+        source:  Full source text of a Python file.
+        line_no: 1-based line that is about to use ``os``.
+
+    Returns:
+        False when no top-level ``import os`` stands above the line, when the
+        file binds ``os`` any other way, or when it does not parse.
+    """
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return False
+    if any(_binds_os_otherwise(node) for node in ast.walk(tree)):
+        return False
+    return any(
+        alias.asname is None and alias.name.split(".")[0] == "os"
+        for node in tree.body
+        if isinstance(node, ast.Import) and node.lineno < line_no
+        for alias in node.names
+    )
+
+
+def _is_lone_credential_assignment(source: str, line_no: int, source_line: str) -> bool:
+    """Tell whether replacing a whole line loses nothing but a credential literal.
+
+    The line must be one complete statement of the file that assigns one string
+    literal to one plain credential name, with nothing after the literal.
+
+    Args:
+        source:      Full source text of a Python file.
+        line_no:     1-based line reported as a hard-coded credential.
+        source_line: Text of the line that would be replaced.
+
+    Returns:
+        False for a call argument, a longer string that only contains a
+        credential, a comment or second statement on the line, text inside a
+        multi-line string, or a file that does not parse.
+    """
+    text = _printable(source_line).strip()
+    try:
+        alone = ast.parse(text).body
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return False
+    if len(alone) != 1 or not isinstance(alone[0], ast.Assign):
+        return False
+    node = alone[0]
+    value = node.value
+    if len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
+        return False
+    if not _CREDENTIAL_NAME.search(node.targets[0].id):
+        return False
+    if not isinstance(value, ast.Constant) or not isinstance(value.value, str):
+        return False
+    if value.end_col_offset != len(text.encode("utf-8")):
+        return False
+    return any(
+        isinstance(other, ast.Assign) and other.lineno == line_no and ast.dump(other) == ast.dump(node)
+        for other in ast.walk(tree)
+    )
+
+
+def _is_lone_unused_import(source: str, line_no: int) -> bool:
+    """Tell whether a line can be deleted as an unused import.
+
+    The line must be a whole import statement of one name, not from
+    ``__future__``, and no other line may mention that name. This is checked
+    against the current text, so a line number made stale by an earlier edit
+    or an import that an earlier fix started to use is not deleted.
+
+    Args:
+        source:  Full current source text of a Python file.
+        line_no: 1-based line reported as an unused import.
+
+    Returns:
+        True when deleting the line loses no other name.
+    """
+    lines = source.splitlines()
+    if not 0 < line_no <= len(lines):
+        return False
+    try:
+        alone = ast.parse(lines[line_no - 1].strip()).body
+    except (SyntaxError, ValueError):
+        return False
+    if len(alone) != 1 or not isinstance(alone[0], (ast.Import, ast.ImportFrom)):
+        return False
+    node = alone[0]
+    if getattr(node, "module", None) == "__future__" or len(node.names) != 1 or node.names[0].name == "*":
+        return False
+    name = node.names[0].asname or node.names[0].name.split(".")[0]
+    pattern = re.compile(r"\b" + re.escape(name) + r"\b")
+    return not any(pattern.search(line) for number, line in enumerate(lines, 1) if number != line_no)
+
+
+# ---------------------------------------------------------------------------
 # 2. generate_fix_instruction
 # ---------------------------------------------------------------------------
 
@@ -223,7 +349,11 @@ def generate_fix_instruction(
     """Generate a Claude-compatible fix instruction for one finding.
 
     For a known template rule the function also supplies the exact code
-    replacement so the caller can apply it without an LLM.
+    replacement so the caller can apply it without an LLM. A credential is
+    replaced only when its line is a lone ``name = "..."`` assignment to a
+    credential name and ``os`` is safely the ``os`` module there. Other
+    credentials, and import lines that are not a single unused name, are left
+    as ``llm`` findings.
 
     Args:
         finding:        A single finding dict.
@@ -248,14 +378,10 @@ def generate_fix_instruction(
     severity = str(finding.get("severity", "UNKNOWN"))
     finding_type = str(finding.get("type", "UNKNOWN"))
 
-    # Retrieve the specific source line if we have content
-    source_line = ""
-    if source_context and line_no > 0:
-        lines = source_context.splitlines()
-        if 0 < line_no <= len(lines):
-            source_line = lines[line_no - 1]
-    elif file_path and line_no > 0:
-        source_line = _read_line(file_path, line_no)
+    raw = source_context or _read_source(file_path)
+    source = _printable(raw)
+    lines = raw.splitlines()
+    source_line = lines[line_no - 1] if 0 < line_no <= len(lines) else ""
 
     rule_lower = rule.lower()
     fix_type = "llm"
@@ -280,19 +406,10 @@ def generate_fix_instruction(
         )
 
     # ------------------------------------------------------------------
-    # eval_usage  ->  comment with warning + suggest ast.literal_eval
+    # eval_usage  ->  no code change: no line edit can replace eval/exec safely
     # ------------------------------------------------------------------
     elif "eval-exec" in rule_lower or "eval" in rule_lower:
-        fix_type = "auto"
-        if source_line:
-            indent = len(source_line) - len(source_line.lstrip())
-            indent_str = source_line[:indent]
-            template_fix = (
-                indent_str + "# WARNING: eval/exec removed - use ast.literal_eval() for data "
-                "or importlib for dynamic imports\n" + source_line
-            )
-        else:
-            template_fix = None
+        fix_type = "llm"
         instruction = (
             "Remove or replace eval()/exec(). "
             "For parsing data literals use ast.literal_eval(). "
@@ -304,9 +421,9 @@ def generate_fix_instruction(
     # unused_import  ->  remove the line
     # ------------------------------------------------------------------
     elif "unused-import" in rule_lower:
-        fix_type = "auto"
-        # Signal removal by returning an empty string sentinel
-        template_fix = ""  # empty string = delete this line
+        if _is_lone_unused_import(source, line_no):
+            fix_type = "auto"
+            template_fix = ""  # empty string = delete this line
         instruction = (
             "Remove the unused import. "
             "If the import is needed at runtime for its side-effects "
@@ -333,13 +450,10 @@ def generate_fix_instruction(
         # Extract the variable name from the source line if possible
         var_name = _extract_var_name(source_line)
         env_var = var_name.upper() if var_name else "SECRET_VALUE"
-        fix_type = "auto"
-        if source_line and var_name:
-            indent = len(source_line) - len(source_line.lstrip())
-            indent_str = source_line[:indent]
+        if _imports_os_before(source, line_no) and _is_lone_credential_assignment(source, line_no, source_line):
+            fix_type = "auto"
+            indent_str = source_line[: len(source_line) - len(source_line.lstrip())]
             template_fix = indent_str + f'{var_name} = os.environ.get("{env_var}", "")'
-        else:
-            template_fix = None
         instruction = (
             f"Move the hardcoded credential to an environment variable. "
             f'Replace the literal with os.environ.get("{env_var}") '
@@ -425,7 +539,8 @@ def apply_template_fix(
 
     Only for fix_type="auto" fixes.  Creates a .bak backup before editing.
     Verifies the file parses correctly after the edit; restores from backup
-    if ast.parse fails.
+    if ast.parse fails. Bytes outside the edited line, including line endings
+    and bytes that are not UTF-8, are written back unchanged.
 
     Args:
         file_path: Absolute or relative path to the file to modify.
@@ -464,7 +579,7 @@ def apply_template_fix(
 
     # Read original content
     try:
-        original_text = p.read_text(encoding="utf-8", errors="replace")
+        original_text = p.read_bytes().decode("utf-8", errors="surrogateescape")
     except Exception as exc:
         result["error"] = f"could not read file: {exc}"
         return result
@@ -503,11 +618,13 @@ def apply_template_fix(
         new_lines = original_lines[:idx] + [new_line] + original_lines[idx + 1 :]
 
     new_text = "".join(new_lines)
+    if original_text.startswith("\ufeff") and not new_text.startswith("\ufeff"):
+        new_text = "\ufeff" + new_text
 
     # Verify parse (Python files only)
     if p.suffix == ".py":
         try:
-            ast.parse(new_text, filename=str(p))
+            ast.parse(_printable(new_text), filename=str(p))
         except SyntaxError as exc:
             # Restore from backup
             try:
@@ -519,7 +636,7 @@ def apply_template_fix(
 
     # Write new content
     try:
-        p.write_text(new_text, encoding="utf-8")
+        p.write_bytes(new_text.encode("utf-8", errors="surrogateescape"))
         result["applied"] = True
     except Exception as exc:
         # Attempt to restore from backup
@@ -542,13 +659,15 @@ def run_fix_loop(
     findings: List[Dict[str, Any]],
     max_iterations: int = 3,
 ) -> Dict[str, Any]:
-    """Run the fix-verify loop.
+    """Run the fix-verify loop. Edits files under project_root in place.
 
     Steps per iteration:
         1. Plan fixes from current findings list.
         2. Apply template fixes (auto-fixable ones).
-        3. Re-scan to verify fixes worked (uses run_basic_scan - fast).
-        4. If new issues found, repeat (up to max_iterations).
+        3. Re-scan the files named by the initial findings (run_basic_scan).
+           Findings in non-Python files cannot be re-scanned and are kept.
+        4. If findings remain, repeat (up to max_iterations per call; the
+           limit is not tracked per file across calls).
         5. Stop early if no progress (same count after fix attempt).
 
     Args:
@@ -565,6 +684,10 @@ def run_fix_loop(
             fixes_applied (list):        Per-fix result records.
             llm_fixes_needed (list):     Findings requiring LLM intervention.
             success (bool):              True if all auto-fixable findings resolved.
+            files_changed (list):        Files a template fix was written to.
+            files_with_findings_left (list): Files that still have findings.
+
+        Both file lists are also logged as warnings when not empty.
     """
     # Lazy import to avoid circular dependency
     try:
@@ -580,6 +703,8 @@ def run_fix_loop(
         "fixes_applied": [],
         "llm_fixes_needed": [],
         "success": False,
+        "files_changed": [],
+        "files_with_findings_left": [],
     }
 
     if not findings:
@@ -588,6 +713,7 @@ def run_fix_loop(
 
     current_findings = list(findings)
     initial_count = len(findings)
+    scoped_files = sorted({str(f.get("file", "")) for f in findings if f.get("file")})
     all_fixes_applied: List[Dict[str, Any]] = []
     llm_needed: List[Dict[str, Any]] = []
 
@@ -605,7 +731,8 @@ def run_fix_loop(
         iteration_llm: List[Dict[str, Any]] = []
 
         for finding in planned:
-            fix_instruction = generate_fix_instruction(finding)
+            abs_path = _resolve_abs_path(project_root, finding.get("file", ""))
+            fix_instruction = generate_fix_instruction({**finding, "file": abs_path})
 
             fix_record: Dict[str, Any] = {
                 "file": finding.get("file", ""),
@@ -618,8 +745,6 @@ def run_fix_loop(
             }
 
             if fix_instruction["fix_type"] == "auto":
-                # Resolve absolute file path
-                abs_path = _resolve_abs_path(project_root, finding.get("file", ""))
                 apply_result = apply_template_fix(abs_path, fix_instruction)
                 fix_record["applied"] = apply_result["applied"]
                 fix_record["error"] = apply_result.get("error")
@@ -642,9 +767,10 @@ def run_fix_loop(
         new_count = prev_count
         if iteration_applied > 0 and _scanner is not None:
             try:
-                scan_result = _scanner.run_basic_scan(project_root)
+                scan_result = _scanner.run_basic_scan(project_root, scoped_files)
                 if scan_result.get("scan_success"):
-                    current_findings = scan_result.get("findings", [])
+                    unscanned = [f for f in current_findings if not str(f.get("file", "")).endswith(".py")]
+                    current_findings = scan_result.get("findings", []) + unscanned
                     new_count = len(current_findings)
                 else:
                     logger.debug(
@@ -686,6 +812,21 @@ def run_fix_loop(
     result["fixes_applied"] = all_fixes_applied
     result["llm_fixes_needed"] = llm_needed
     result["success"] = success
+    result["files_changed"] = sorted({str(r["file"]) for r in all_fixes_applied if r["applied"]})
+    result["files_with_findings_left"] = sorted({str(f.get("file", "")) for f in current_findings})
+
+    if result["files_changed"]:
+        logger.warning(
+            "SonarQube auto-fix rewrote files in place (a .bak beside each holds the text before the last edit): %s",
+            ", ".join(result["files_changed"]),
+        )
+    if result["files_with_findings_left"]:
+        logger.warning(
+            "SonarQube auto-fix left %d finding(s) after %d iteration(s) in: %s",
+            final_remaining,
+            result["iterations"],
+            ", ".join(result["files_with_findings_left"]),
+        )
 
     return result
 
@@ -780,18 +921,31 @@ def get_fix_summary(fix_result: Dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _read_line(file_path: str, line_no: int) -> str:
-    """Read a single line from a file (1-based).  Returns empty string on error."""
+def _read_source(file_path: str) -> str:
+    """Read a whole source file, keeping non-UTF-8 bytes as surrogates.
+
+    Returns empty string on error.
+    """
+    if not file_path:
+        return ""
     try:
-        p = Path(file_path)
-        if not p.exists():
-            return ""
-        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
-        if 0 < line_no <= len(lines):
-            return lines[line_no - 1]
-    except Exception as exc:
-        logger.debug("Could not read line %d from %s: %s", line_no, file_path, exc)
+        return Path(file_path).read_text(encoding="utf-8", errors="surrogateescape")
+    except OSError as exc:
+        logger.debug("Could not read %s: %s", file_path, exc)
     return ""
+
+
+def _printable(text: str) -> str:
+    """Replace surrogate-escaped bytes and drop a UTF-8 BOM so the text can be parsed.
+
+    Args:
+        text: Source decoded with ``errors="surrogateescape"``.
+
+    Returns:
+        The same lines, with U+FFFD where a byte was not UTF-8 and without a
+        leading byte order mark, which ``ast.parse`` rejects.
+    """
+    return text.encode("utf-8", errors="surrogateescape").decode("utf-8-sig", errors="replace")
 
 
 def _extract_var_name(source_line: str) -> str:

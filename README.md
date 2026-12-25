@@ -3,7 +3,7 @@
 > **The Universal, Model-Agnostic Zero-Debt SDLC Automation Framework**
 > *Automate the entire software engineering lifecycle — from task planning to merged PR — with continuous technical debt auto-remediation across any AI model, IDE, terminal, or CI/CD pipeline.*
 
-**Version:** 2.7.9 | **Last Updated:** 2026-12-25
+**Version:** 2.7.10 | **Last Updated:** 2026-12-25
 
 [![Version](https://img.shields.io/badge/Version-2.1.1-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-green)](https://python.org)
@@ -109,7 +109,7 @@ flowchart LR
     subgraph P1["PHASE 1: Foundation & Context Sync (Levels 0-1)"]
         direction TB
         S0["<b>Stage 0: Pre-Flight Guard</b><br/>Paths · UTF-8 · Unicode · Recovery<br/><i>(Policies 1-4, 6)</i>"]
-        S1["<b>Stage 1: Context & State Sync</b><br/>Session ID · Spend Caps · Token Budget<br/><i>(Policies 5, 7-9)</i>"]
+        S1["<b>Stage 1: Context & State Sync</b><br/>Session ID · Context · Compaction<br/><i>(Policies 5, 7-9)</i>"]
         S0 --> S1
     end
 
@@ -125,7 +125,7 @@ flowchart LR
     subgraph P3["PHASE 3: Quality, Security & Release (Level 2)"]
         direction TB
         S6["<b>Stage 6: Triad Tests</b><br/>[BLOCKING] Positive · Negative · Edge<br/><i>(Policies 33-34)</i>"]
-        S7["<b>Stage 7: Zero-Debt Healing</b><br/>SonarQube + Auto-Fixer (Iter ≤ 3)<br/><i>(Policy 35)</i>"]
+        S7["<b>Stage 7: Zero-Debt Healing</b><br/>SonarQube + Auto-Fixer (Iter ≤ 2 per pass)<br/><i>(Policy 35)</i>"]
         S8["<b>Stage 8: Security & Commits</b><br/>[BLOCKING] TruffleHog · Entropy · SemVer<br/><i>(Policies 36-39)</i>"]
         S9["<b>Stage 9: PR Review & HITL</b><br/>CallGraph Diff · GACS ≥ 0.85 · p95 SLA<br/><i>(Policies 40-43)</i>"]
         S10["<b>Stage 10: Living Docs & Metrics</b><br/>OpenAPI · 13 UML · Prometheus :9090<br/><i>(Policies 44-47)</i>"]
@@ -134,7 +134,7 @@ flowchart LR
 
     P1 --> P2
     P2 --> P3
-    S7 -- "Quality Smells (Iter ≤ 3)" --> S5
+    S7 -- "Quality Smells (Iter ≤ 2 per pass)" --> S5
     S9 -- "Review Feedback" --> S5
     S10 --> OUT(["Zero-Debt Shipped PR & Release"])
 
@@ -165,13 +165,13 @@ The table below provides a high-level summary of the 11 execution stages, their 
 | Stage & Level | Phase Scope | Governing Policies | Enforced Gates & Exit Invariants |
 |:---|:---|:---|:---|
 | **Stage 0 (Level 0)** | Pre-Flight Sanitization | Policies 1–4, 6 (Path, UTF-8, Unicode, Recovery, Context) | Clean workspace; backslash drive paths and `.py` UTF-8/BOM findings cleared or reported. Policy 6 is advice only and runs in Level 1. |
-| **Stage 1 (Level 1)** | Context & State Sync | Policies 5, 7–9 (History Count, Session, Budget, Compaction) | Session ID resolved, $2/task budget ceiling armed, context headroom sized. |
+| **Stage 1 (Level 1)** | Context & State Sync | Policies 5, 7–9 (History Count, Session, Budget, Compaction) | Session ID resolved, context headroom sized. Policy 8 is guidance only: no spend cap. |
 | **Stage 2 (Level 2, Step 0)** | AST CallGraph Pre-Analysis | Policies 10–14 (CallGraph, CodeGraph, Patterns, Scripts, Decision Engine) | Complete blast radius mapped, circular dependencies flagged, risk score [1–25]. |
 | **Stage 3 (Level 2, Step 1)** | Planning & Model Routing | Policies 15–20 (Plan Mode, Breakdown, Models, Anti-Hallucination, Consultation, Prompt) | **BLOCKING**: Plan approved first, atomic subtasks in `task.md`, zero hallucinated APIs. |
 | **Stage 4 (Level 2, Steps 2-3)** | Workspace & Issue Lifecycle | Policies 21–25 (GitHub Issue, MCP, File Sandboxing, Progress, Failure KB) | **BLOCKING**: GitHub Issue `#N` linked, MCP servers verified, protected files locked. |
 | **Stage 5 (Level 2, Step 4)** | Implementation & DB Evolution | Policies 26–32 (Clean Arch, Tool Opt, Parallel, Docstrings, Standards, DB, Error Recovery) | Clean Architecture/SRP, Level 2.2 Docstrings, zero inline narration, expand-contract DB. |
 | **Stage 6 (Level 2, Step 4b)** | Triad Test Generation | Policies 33–34 (Test Case Policy, Test Generation) | **BLOCKING**: Positive, Negative, and Edge-Case parameterized test suites passing. |
-| **Stage 7 (Level 2, Step 4c)** | Zero-Debt Healing Loop | Policy 35 (Quality Gate Policy) | SonarQube static analysis; auto-remediation patch loop (capped at 3 iterations). |
+| **Stage 7 (Level 2, Step 4c)** | Zero-Debt Healing Loop | Policy 35 (Quality Gate Policy) | SonarQube static analysis; auto-remediation patch loop (at most 2 iterations per Step 4 pass, up to 4 passes). |
 | **Stage 8 (Level 2, Step 4d)** | Security, Secrets & Commits | Policies 36–39 (Secrets, License, Conventional Commit, SemVer) | **BLOCKING**: Shannon entropy < 4.5, zero credentials, viral copyleft banned, atomic commit `#N`. |
 | **Stage 9 (Level 2, Steps 5-6)** | PR Review, Benchmarks & HITL | Policies 40–43 (PR Review, HITL Escalation, Benchmark, Issue Closure) | Call-graph diff review, GACS >= 0.85 escalation, p95 latency <= 1.05x, issue closed with SHA. |
 | **Stage 10 (Level 2, Steps 7-8)** | Living Docs & Telemetry Release | Policies 44–47 (Documentation, Metrics, Hooks, Final Summary) | OpenAPI synced, Prometheus metrics on `:9090`, health probes on `:8080`, human audit summary. |
@@ -196,17 +196,17 @@ The following sections explain the exact chronological execution order across ea
 * **Gate Exit Criterion**: Environment verified clean, or the findings reported (backslash drive paths and encoding findings included). Policy 6 adds no gate.
 
 #### Stage 1: Context & State Synchronization (Level 1, Steps 5 and 7–9)
-* **Chronological Position**: **Step 2 (T = 1)**. Runs after environment sanitization to provision session boundaries and spend caps.
-* **Why this order?**: A session ID and spend caps must be in place before invoking LLM calls to prevent runaway loops.
+* **Chronological Position**: **Step 2 (T = 1)**. Runs after environment sanitization to provision session boundaries.
+* **Why this order?**: A session ID must be in place before LLM calls so their records have a home. No spend cap exists.
 
 | Step # | Policy Specification | Execution Class | Enforced Rule & Invariant | Downstream Output / Handoff |
 |:---:|:---|:---:|:---|:---|
 | **5** | [`policies/user-preferences-policy.md`](policies/user-preferences-policy.md) | Report only | Counts skill, agent and task-type words in recent session files and records the result; nothing applies it. | `preferences_data` |
 | **7** | [`policies/session-management-policy.md`](policies/session-management-policy.md) | Transformative | Uses the supplied or last session ID (else mints one), records the run in a session folder and links it to the project's previous session. No restore, no ledger; IDs can be shared between runs. | `session_id`, `session.json` |
-| **8** | [`policies/cost-and-token-budget-policy.md`](policies/cost-and-token-budget-policy.md) | Blocking Guard | Sets hard spend ceilings ($2/task, $10/session), initializes token tracking, and caps auto-fix loops at 3. | Budget limits & token monitors |
+| **8** | [`policies/cost-and-token-budget-policy.md`](policies/cost-and-token-budget-policy.md) | Guidance, not enforced | No spend cap or token tracking. The auto-fixer runs at most 2 iterations per Step 4 pass, up to 4 passes. | None |
 | **9** | [`policies/context-management-policy.md`](policies/context-management-policy.md) | Guardrail | Allocates token headroom across 4 tiers; arms auto-compaction and AST deduplication at 75% capacity. | Context budget window |
 
-* **Gate Exit Criterion**: Session folder created, spending caps armed, and context budget allocated.
+* **Gate Exit Criterion**: Session folder created and context budget allocated.
 
 #### Stage 2: AST CallGraph Scan & Pre-Analysis (Level 2 Step 0, Steps 10–14)
 * **Chronological Position**: **Step 3 (T = 2)**. Pre-code archaeology phase.
@@ -284,7 +284,7 @@ The following sections explain the exact chronological execution order across ea
 
 | Step # | Policy Specification | Execution Class | Enforced Rule & Invariant | Downstream Output / Handoff |
 |:---:|:---|:---:|:---|:---|
-| **35** | [`policies/quality-gate-policy.md`](policies/quality-gate-policy.md) | **REMEDIATION LOOP** | Scans code via SonarQube. If smells/bugs exist, triggers `auto_fixer.py` (loops back to Stage 5, max 3 iterations). | Zero-debt verified code |
+| **35** | [`policies/quality-gate-policy.md`](policies/quality-gate-policy.md) | **REMEDIATION LOOP** | Scans code via SonarQube. If smells/bugs exist, triggers `auto_fixer.py` (at most 2 iterations per Step 4 pass, up to 4 passes). | Zero-debt verified code |
 
 * **Gate Exit Criterion**: SonarQube Quality Gate Status: **PASSED** (Zero technical debt by construction).
 
@@ -494,7 +494,7 @@ The engine operates under **47 autonomous governance policies** housed in [`poli
 
 | Policy & Specification | Core Behavioral Rule | Practical Real-World Example |
 |---|---|---|
-| [`policies/cost-and-token-budget-policy.md`](policies/cost-and-token-budget-policy.md) | Enforces hard spend ceilings ($2/task, $10/session), 3-iteration auto-fix convergence limit, and output token discipline. | Terminates runaway recursive loops if auto-fix fails to converge after 3 attempts, preventing hundreds of dollars in wasted API spend. |
+| [`policies/cost-and-token-budget-policy.md`](policies/cost-and-token-budget-policy.md) | Guidance, not enforced: no spend cap, turn cap or cost-based model routing. Records what the auto-fixer and LLM providers actually do. | With `LLM_PROVIDER=auto` and an API key configured, paid APIs are used with no cap. `LLM_PROVIDER=claude_cli` alone does not prevent that: unset `ANTHROPIC_API_KEY` too, or the `claude` CLI bills it. |
 | [`policies/automatic-task-breakdown-policy.md`](policies/automatic-task-breakdown-policy.md) | Mandates structured task decomposition into numbered sub-tasks with status tracking. | A request like "build payment webhook" is decomposed into 4 discrete tasks (DTO validation, HMAC verification, DB persistence, audit event) before any coding starts. |
 | [`policies/task-phase-enforcement-policy.md`](policies/task-phase-enforcement-policy.md) | Mandatory blocking policy enforcing phase transitions and stop conditions. | Blocks the engine from advancing to "Step 5: PR Review" if "Step 4: Implementation" has failing tests or unaddressed compilation errors. |
 | [`policies/task-progress-tracking-policy.md`](policies/task-progress-tracking-policy.md) | Mandates real-time tracking of tasks and status updates in `task.md`. | Updates `task.md` with checkboxes `[x]` as each sub-task finishes, giving developers live visibility into execution progress. |

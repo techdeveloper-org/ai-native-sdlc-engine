@@ -53,8 +53,9 @@ Regardless of any computed confidence score, the pipeline **MUST HALT IMMEDIATEL
    - Deleting or renaming existing public API routes, changing request/response JSON field types.
 3. **Core Interface / Shared Architecture Mutations**:
    - Modifying shared cross-service interfaces, changing authentication schemas, altering core JWT payload structures.
-4. **Budget & Spend Cap Breaches**:
-   - Any single task requesting more than **$5.00 USD** in LLM spend.
+4. **Budget & Spend Cap Breaches** (guidance, not enforced):
+   - The engine does not track LLM spend, so it does not halt on cost. A person watching the provider console
+     should stop and look if a single task passes **$5.00 USD** (see `policies/cost-and-token-budget-policy.md`).
 5. **Production Deployment & Release Gates**:
    - Merging into `production` or `release` branches.
 

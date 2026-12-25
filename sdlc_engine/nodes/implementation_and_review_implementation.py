@@ -75,8 +75,8 @@ except ImportError:  # pragma: no cover
 def step4_implementation_execution(state: FlowState) -> Dict[str, Any]:
     """Step 10: Implementation execution via llm_call.
 
-    Loads system_prompt.txt + user_message.txt from the session directory,
-    builds a final prompt (with optional retry history from state), invokes
+    Loads system_prompt.txt + user_message.txt from the session directory
+    (text that is the same in both is sent once), builds a final prompt (with optional retry history from state), invokes
     llm_call with model="deep", persists the response to disk, then extracts
     modified files via _extract_modified_files.
 
@@ -159,7 +159,7 @@ def step4_implementation_execution(state: FlowState) -> Dict[str, Any]:
                 logger.debug("[Step10] Using execution prompt from state ({} chars)", len(user_message))
 
         # --- Compose final prompt ---
-        if system_prompt and user_message:
+        if system_prompt and user_message and system_prompt.strip() != user_message.strip():
             final_prompt = "SYSTEM:\n%s\n\nUSER:\n%s" % (system_prompt.strip(), user_message.strip())
         elif system_prompt:
             final_prompt = system_prompt.strip()
