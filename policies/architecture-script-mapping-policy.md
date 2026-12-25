@@ -16,9 +16,21 @@ adds no gate and no warning.
 | Script | Run by | What it does |
 |---|---|---|
 | `sdlc_engine/nodes/architecture/prompt_gen_expert_caller.py` | Step 1, through `call_execution_script("prompt_gen_expert_caller")` in `sdlc_engine/nodes/task_orchestration.py` | Assembles the orchestration prompt. It makes no LLM call. |
+| `sdlc_engine/context/architecture/pattern_detector.py` | Level 1, loaded in process by `sdlc_engine/context/context_loader.py` | Records technology names from the current project (`cross-project-patterns-policy.md`). |
+| `sdlc_engine/context/architecture/session_pruner.py` | Level 1, loaded in process by `sdlc_engine/context/session_loader.py` | Archives old files named `session-*` or `session_*`. Session folders are not archived (`session-management-policy.md`). |
+| `sdlc_engine/context/architecture/preference_tracker.py` | Level 1, loaded in process by `sdlc_engine/context/session_loader.py` | Counts names mentioned in past sessions (`user-preferences-policy.md`). |
 
-The script is the same for every task. The template fast path skips Step 1, and
-then it is not run.
+None of them is picked from the task text. The template fast path skips Step 1,
+and then the prompt script is not run; Level 1 is not affected.
+
+## sdlc_engine/context/architecture/
+
+Three of the files in this folder are run by Level 1, as listed above. The fourth
+is run by hand:
+
+| File | Kind | Use |
+|---|---|---|
+| `sdlc_engine/context/architecture/context_monitor.py` | Manual command | Reports the size of the text files in a session folder (`context-management-policy.md`). No pipeline node calls it. |
 
 ## scripts/architecture/
 

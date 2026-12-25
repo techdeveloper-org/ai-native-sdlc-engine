@@ -22,7 +22,12 @@ _ROOT = Path(__file__).resolve().parents[2]
 _POLICY = _ROOT / "policies" / "architecture-script-mapping-policy.md"
 _PASSED_ON = ("SYSTEMROOT", "TEMP", "TMP")
 _PROMPT_SCRIPT = "sdlc_engine/nodes/architecture/prompt_gen_expert_caller.py"
-_SCRIPT_FOLDERS = ("scripts/architecture", "sdlc_engine/nodes/architecture")
+_LEVEL1_FOLDER = "sdlc_engine/context/architecture"
+_SCRIPT_FOLDERS = (
+    "scripts/architecture",
+    "sdlc_engine/nodes/architecture",
+    _LEVEL1_FOLDER,
+)
 
 _GRAPH_SCRIPT = """
 import json, sys
@@ -35,7 +40,7 @@ import sdlc_engine.nodes.issue_and_branch_wrapper as issues
 issues.step2_github_issue_creation = lambda state: {"step2_issue_id": "1", "step2_issue_created": True}
 issues.step3_branch_creation = lambda state: {"step3_branch_name": "f", "step3_branch_created": True}
 
-requested, spawned = [], []
+requested, spawned, loaded = [], [], []
 call = helpers.call_execution_script
 
 
@@ -51,6 +56,10 @@ def audit(event, args):
     if event == "subprocess.Popen":
         command = args[1]
         spawned.append(command if isinstance(command, str) else " ".join(map(str, command)))
+    elif event == "exec":
+        path = getattr(args[0], "co_filename", "").replace("\\\\", "/")
+        if "/sdlc_engine/context/architecture/" in path:
+            loaded.append(path.rsplit("/", 1)[1])
 
 
 sys.addaudithook(audit)
@@ -61,7 +70,8 @@ from sdlc_engine.pipeline.orchestrator import create_flow_graph, create_initial_
 config = get_invoke_config("mapping")
 config["recursion_limit"] = 200
 final = create_flow_graph(hook_mode=True).invoke(create_initial_state("", root, task), config=config)
-report = {"requested": requested, "spawned": spawned, "prompt": final.get("orchestration_prompt")}
+report = {"requested": requested, "spawned": spawned, "loaded": loaded}
+report["prompt"] = final.get("orchestration_prompt")
 print("REPORT " + json.dumps(report, default=str))
 """
 
@@ -74,7 +84,8 @@ def _run(tmp_path: Path, task: str) -> dict:
         task: Task text given to the pipeline.
 
     Returns:
-        dict: Script names requested, commands started and the prompt.
+        dict: Script names requested, commands started, Level 1 scripts executed
+        in process and the prompt.
     """
     project, home, library = (
         tmp_path / "project",
@@ -130,6 +141,13 @@ def _run(tmp_path: Path, task: str) -> dict:
     return json.loads(marked[0].split(" ", 1)[1])
 
 
+def _listed_as_run() -> set:
+    """Return the Level 1 script names the policy says the pipeline runs."""
+    policy = _POLICY.read_text(encoding="utf-8")
+    section = policy.split("## What the pipeline runs", 1)[1].split("\n## ", 1)[0]
+    return set(re.findall(r"^\| `%s/([\w-]+\.py)` \|" % _LEVEL1_FOLDER, section, re.M))
+
+
 def _engine_scripts(commands: list) -> list:
     """Return the file names of the engine's Python scripts among the commands."""
     names = []
@@ -148,12 +166,23 @@ def _engine_scripts(commands: list) -> list:
 def test_step1_runs_the_prompt_script_and_no_script_chosen_by_intent(
     tmp_path: Path, task: str
 ) -> None:
-    """A migration task starts the same single script as any other task."""
+    """A migration task runs the same scripts as any other task.
+
+    The Level 1 scripts loaded in process must be the ones the policy lists as
+    run; the manual monitor must not be among them.
+    """
     report = _run(tmp_path, task)
 
     assert report["requested"] == ["prompt_gen_expert_caller"]
     assert _engine_scripts(report["spawned"]) == ["prompt_gen_expert_caller.py"]
     assert task in report["prompt"]
+    assert set(report["loaded"]) == {
+        "pattern_detector.py",
+        "session_pruner.py",
+        "preference_tracker.py",
+    }
+    assert set(report["loaded"]) == _listed_as_run()
+    assert "context_monitor.py" not in report["loaded"]
 
 
 def test_the_inventory_names_every_script_and_only_files_that_exist() -> None:
