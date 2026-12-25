@@ -3,7 +3,7 @@
 > **The Universal, Model-Agnostic Zero-Debt SDLC Automation Framework**
 > *Automate the entire software engineering lifecycle — from task planning to merged PR — with continuous technical debt auto-remediation across any AI model, IDE, terminal, or CI/CD pipeline.*
 
-**Version:** 2.7.6 | **Last Updated:** 2026-12-25
+**Version:** 2.7.7 | **Last Updated:** 2026-12-25
 
 [![Version](https://img.shields.io/badge/Version-2.1.1-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-green)](https://python.org)
@@ -108,8 +108,8 @@ flowchart LR
 
     subgraph P1["PHASE 1: Foundation & Context Sync (Levels 0-1)"]
         direction TB
-        S0["<b>Stage 0: Pre-Flight Guard</b><br/>Paths · UTF-8 · Unicode · Recovery<br/><i>(Policies 1-6)</i>"]
-        S1["<b>Stage 1: Context & State Sync</b><br/>Session UUID · Spend Caps · Token Budget<br/><i>(Policies 7-9)</i>"]
+        S0["<b>Stage 0: Pre-Flight Guard</b><br/>Paths · UTF-8 · Unicode · Recovery<br/><i>(Policies 1-4, 6)</i>"]
+        S1["<b>Stage 1: Context & State Sync</b><br/>Session UUID · Spend Caps · Token Budget<br/><i>(Policies 5, 7-9)</i>"]
         S0 --> S1
     end
 
@@ -164,8 +164,8 @@ The table below provides a high-level summary of the 11 execution stages, their 
 
 | Stage & Level | Phase Scope | Governing Policies | Enforced Gates & Exit Invariants |
 |:---|:---|:---|:---|
-| **Stage 0 (Level 0)** | Pre-Flight Sanitization | Policies 1–6 (Path, UTF-8, Unicode, Recovery, Preferences, Context) | Clean workspace; backslash drive paths and `.py` UTF-8/BOM findings cleared or reported; docs read <= 800 lines. |
-| **Stage 1 (Level 1)** | Context & State Sync | Policies 7–9 (Session, Budget, Compaction) | Unique session UUID, $2/task budget ceiling armed, context headroom sized. |
+| **Stage 0 (Level 0)** | Pre-Flight Sanitization | Policies 1–4, 6 (Path, UTF-8, Unicode, Recovery, Context) | Clean workspace; backslash drive paths and `.py` UTF-8/BOM findings cleared or reported; docs read <= 800 lines. |
+| **Stage 1 (Level 1)** | Context & State Sync | Policies 5, 7–9 (History Count, Session, Budget, Compaction) | Unique session UUID, $2/task budget ceiling armed, context headroom sized. |
 | **Stage 2 (Level 2, Step 0)** | AST CallGraph Pre-Analysis | Policies 10–14 (CallGraph, CodeGraph, Patterns, Scripts, Decision Engine) | Complete blast radius mapped, circular dependencies flagged, risk score [1–25]. |
 | **Stage 3 (Level 2, Step 1)** | Planning & Model Routing | Policies 15–20 (Plan Mode, Breakdown, Models, Anti-Hallucination, Consultation, Prompt) | **BLOCKING**: Plan approved first, atomic subtasks in `task.md`, zero hallucinated APIs. |
 | **Stage 4 (Level 2, Steps 2-3)** | Workspace & Issue Lifecycle | Policies 21–25 (GitHub Issue, MCP, File Sandboxing, Progress, Failure KB) | **BLOCKING**: GitHub Issue `#N` linked, MCP servers verified, protected files locked. |
@@ -181,7 +181,7 @@ The table below provides a high-level summary of the 11 execution stages, their 
 
 The following sections explain the exact chronological execution order across each stage, describing why the stage runs at its specific point, the causal chain of policy invocations, and the exit/loopback criteria.
 
-#### Stage 0: Pre-Flight Guard & Environment Sanitization (Level 0, Steps 1–6)
+#### Stage 0: Pre-Flight Guard & Environment Sanitization (Level 0, Steps 1–4 and 6)
 * **Chronological Position**: **First Step (T = 0)**. Executes immediately upon receiving any command or task prompt, before any context is hydrated or files are touched.
 * **Why this order?**: A drive path with backslashes can silently change a string, a character Python cannot parse stops a `.py` file with a `SyntaxError`. These are worth knowing before anything else is processed.
 
@@ -191,17 +191,17 @@ The following sections explain the exact chronological execution order across ea
 | **2** | [`policies/encoding-validation-policy.md`](policies/encoding-validation-policy.md) | Warns by default; stops the run with `SDLC_STRICT_PREFLIGHT=1` or an interactive abort | Checks `.py` files for a UTF-8 BOM, null bytes and non-UTF-8 bytes; reports characters that stop a `.py` file compiling, when Python's error names them; strings and comments are left alone. | Findings; safe rewrites applied |
 | **3** | [`policies/unicode-fix-policy.md`](policies/unicode-fix-policy.md) | Transformative (console) / report-only (files) | Sets the console streams to UTF-8 and warns about mixed line endings, control characters, bidi controls and lossy characters. Project files are not rewritten. Runs only in the pipeline, not in the plugin or MCP tools. | UTF-8 console, audit state keys |
 | **4** | [`policies/recovery-policy.md`](policies/recovery-policy.md) | Recovery Ladder | Recovers from failed Level 0 path and encoding checks: backed-up auto-fix, at most 3 passes, then the escalation gate. `--dry-run` does not stop these rewrites. | Fixed files, or the problems left for a person |
-| **5** | [`policies/user-preferences-policy.md`](policies/user-preferences-policy.md) | Transformative | Loads developer persona, language preferences (Hinglish/English), and output formatting styles. | User preference profile |
 | **6** | [`policies/context-reading-policy.md`](policies/context-reading-policy.md) | Guardrail | Mandates reading `README.md`, `SRS.md`, and `AGENTS.md` before coding, capped at 800 lines budget. | Project baseline context |
 
 * **Gate Exit Criterion**: Environment verified clean, or the findings reported (backslash drive paths and encoding findings included), and project baseline understood.
 
-#### Stage 1: Context & State Synchronization (Level 1, Steps 7–9)
+#### Stage 1: Context & State Synchronization (Level 1, Steps 5 and 7–9)
 * **Chronological Position**: **Step 2 (T = 1)**. Runs after environment sanitization to provision session boundaries and spend caps.
 * **Why this order?**: Multi-terminal safety and spend caps must be active before invoking LLM calls to prevent runaway loops.
 
 | Step # | Policy Specification | Execution Class | Enforced Rule & Invariant | Downstream Output / Handoff |
 |:---:|:---|:---:|:---|:---|
+| **5** | [`policies/user-preferences-policy.md`](policies/user-preferences-policy.md) | Report only | Counts skill, agent and task-type words in recent session files and records the result; nothing applies it. | `preferences_data` |
 | **7** | [`policies/session-management-policy.md`](policies/session-management-policy.md) | Transformative | Provisions unique UUID session ID, establishes isolated memory partition, and initializes SQLite ledger. | `_SESSION_ID`, session ledger |
 | **8** | [`policies/cost-and-token-budget-policy.md`](policies/cost-and-token-budget-policy.md) | Blocking Guard | Sets hard spend ceilings ($2/task, $10/session), initializes token tracking, and caps auto-fix loops at 3. | Budget limits & token monitors |
 | **9** | [`policies/context-management-policy.md`](policies/context-management-policy.md) | Guardrail | Allocates token headroom across 4 tiers; arms auto-compaction and AST deduplication at 75% capacity. | Context budget window |
@@ -547,7 +547,7 @@ The engine operates under **47 autonomous governance policies** housed in [`poli
 | [`policies/metrics-monitoring-policy.md`](policies/metrics-monitoring-policy.md) | Telemetry, Prometheus metric exports, and execution latency tracking. | Exports `pipeline_runs_total` and `step_duration_seconds` to Prometheus on port 9090 for observability dashboards. |
 | [`policies/documentation-update-policy.md`](policies/documentation-update-policy.md) | Step 13 policy mandating synchronized documentation updates after any code modification. | If an API parameter is added to a controller, Step 13 updates OpenAPI specs and `README.md` in the same commit. |
 | [`policies/final-summary-policy.md`](policies/final-summary-policy.md) | Step 14 policy for delivering structured final summaries upon completion. | Prints a structured summary of files changed, tests passed, PR links, and open items at task close. |
-| [`policies/user-preferences-policy.md`](policies/user-preferences-policy.md) | Global user communication preferences governance (Hinglish tone, detail level, verification). | Adapts output language to Hinglish and respects user's preference for detailed explanations with concrete examples. |
+| [`policies/user-preferences-policy.md`](policies/user-preferences-policy.md) | Counts skill, agent and task-type words in recent session files and records the result; nothing applies it. | If 3 recent sessions mention `python-core`, the report lists it with a count of 3. |
 
 ---
 

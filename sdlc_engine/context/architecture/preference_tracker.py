@@ -1,27 +1,25 @@
 # -*- coding: utf-8 -*-
 """
-preference_tracker.py - Level 1 Sync System: User Preference Tracker
+preference_tracker.py - Level 1 history count of skill, agent and task-type words
 
-Tracks user preferences from session history by looking for repeated patterns
-(skills, agents, task types) across past session summaries. Generates a
-preference profile that the pipeline can use to auto-apply consistent choices.
+Counts how many recent sessions mention each known skill name, agent name and
+task-type word, and keeps those found in at least MIN_OCCURRENCES sessions. The
+result is informational: the pipeline records it and nothing applies it.
+Negation is not understood, so "do not refactor" counts as a refactor mention.
 
-Policy Reference: policies/01-sync-system/user-preferences/user-preferences-policy.md
+Policy Reference: policies/user-preferences-policy.md
 
-Usage:
-    python preference_tracker.py                    # Track from default sessions dir
-    python preference_tracker.py <sessions_dir>     # Track from specific sessions dir
-    python preference_tracker.py --json             # Output as JSON
-    python preference_tracker.py --update           # Update stored preferences file
-
-Import usage:
-    from preference_tracker import track_preferences
-    prefs = track_preferences(sessions_dir)
-    # prefs["preferred_skills"], prefs["preferred_agents"], prefs["common_task_types"]
+Usage (from the engine root):
+    python -m sdlc_engine.context.architecture.preference_tracker
+    python -m sdlc_engine.context.architecture.preference_tracker <sessions_dir>
+    python -m sdlc_engine.context.architecture.preference_tracker --json
+    python -m sdlc_engine.context.architecture.preference_tracker --update
+    python -m sdlc_engine.context.architecture.preference_tracker --show-stored
 """
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -142,27 +140,28 @@ TASK_TYPE_KEYWORDS = {
 def track_preferences(
     sessions_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    """Track user preferences from session history.
+    """Count known skill, agent and task-type words in recent sessions.
 
-    Reads all session summary files in sessions_dir, counts occurrences of
-    known skills, agents, and task types, and returns a preference profile.
+    A session is one subdirectory of sessions_dir with all its text files, or one
+    text file lying directly in sessions_dir. A name is counted once per session,
+    and only as a whole word, so "latest" is not a mention of "test".
 
     Args:
         sessions_dir: Directory containing session files (or session subdirectories).
-                      Defaults to ~/.claude/logs/sessions/.
+                      Defaults to the pipeline's sessions root.
 
     Returns:
         A dict with keys:
             - preferred_skills (list): Skills ranked by frequency [{name, count, score}].
             - preferred_agents (list): Agents ranked by frequency [{name, count, score}].
             - common_task_types (list): Task types ranked by frequency [{name, count, score}].
-            - sessions_analysed (int): Number of session files read.
+            - sessions_analysed (int): Number of sessions read.
             - sessions_dir (str): Directory analysed.
             - timestamp (str): ISO timestamp.
             - learning_threshold (int): Min occurrences to register as preference.
     """
     if sessions_dir is None:
-        sessions_dir = Path.home() / ".claude" / "logs" / "sessions"
+        sessions_dir = _default_sessions_dir()
 
     sessions_dir = Path(sessions_dir)
 
@@ -180,18 +179,18 @@ def track_preferences(
 
         # Skills
         for skill in KNOWN_SKILLS:
-            if skill.lower() in text_lower:
+            if _mentions(text_lower, skill):
                 skill_counts[skill] += 1
 
         # Agents
         for agent in KNOWN_AGENTS:
-            if agent.lower() in text_lower:
+            if _mentions(text_lower, agent):
                 agent_counts[agent] += 1
 
         # Task types
         seen_task_types_this_session: set = set()
         for keyword, task_type in TASK_TYPE_KEYWORDS.items():
-            if keyword.lower() in text_lower:
+            if _mentions(text_lower, keyword):
                 seen_task_types_this_session.add(task_type)
         for task_type in seen_task_types_this_session:
             task_counts[task_type] += 1
@@ -217,11 +216,45 @@ def track_preferences(
 # ============================================================================
 
 
-def _collect_session_texts(sessions_dir: Path) -> List[str]:
-    """Collect text content from all session files under sessions_dir.
+def _default_sessions_dir() -> Path:
+    """Return the sessions root the pipeline and the hooks write to."""
+    from sdlc_engine.context.helpers import _get_sessions_root
 
-    Handles both flat layouts (session files directly in sessions_dir) and
-    nested layouts (session files inside session subdirectories).
+    return _get_sessions_root()
+
+
+def _mentions(text_lower: str, term: str) -> bool:
+    """Tell whether term occurs in text_lower as a whole word.
+
+    Args:
+        text_lower: Lowercased session text.
+        term: Skill name, agent name or task keyword.
+
+    Returns:
+        True when no letter, digit or underscore touches either end of a match.
+    """
+    return re.search(r"(?<!\w)" + re.escape(term.lower()) + r"(?!\w)", text_lower) is not None
+
+
+def _newest(paths: List[Path]) -> List[Path]:
+    """Return at most MAX_SESSIONS_SCANNED paths, newest first by mtime.
+
+    mtime is used rather than the name because session directory names are
+    UUID-bearing and do not sort chronologically.
+    """
+    try:
+        paths = sorted(paths, key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        pass
+    return paths[:MAX_SESSIONS_SCANNED]
+
+
+def _collect_session_texts(sessions_dir: Path) -> List[str]:
+    """Collect one text per session found under sessions_dir.
+
+    The files of a session subdirectory are joined into a single text. A file
+    lying directly in sessions_dir is a session of its own. Subdirectories and
+    loose files are each capped at the newest MAX_SESSIONS_SCANNED.
     """
     texts: List[str] = []
     if not sessions_dir.exists():
@@ -229,15 +262,17 @@ def _collect_session_texts(sessions_dir: Path) -> List[str]:
 
     text_extensions = {".md", ".txt", ".json", ".log"}
     truncated_files = 0
-    skipped_sessions = 0
 
     def _read_file(path: Path) -> Optional[str]:
         """Read at most MAX_FILE_BYTES of one file."""
+        nonlocal truncated_files
         try:
             with path.open("r", encoding="utf-8", errors="replace") as handle:
                 content = handle.read(MAX_FILE_BYTES)
         except OSError:
             return None
+        if len(content) == MAX_FILE_BYTES:
+            truncated_files += 1
         return content
 
     try:
@@ -247,37 +282,24 @@ def _collect_session_texts(sessions_dir: Path) -> List[str]:
 
     loose_files = [e for e in entries if e.is_file() and e.suffix.lower() in text_extensions]
     session_dirs = [e for e in entries if e.is_dir()]
+    kept_files = _newest(loose_files)
+    kept_dirs = _newest(session_dirs)
+    skipped_sessions = len(loose_files) - len(kept_files) + len(session_dirs) - len(kept_dirs)
 
-    # Newest first, so the cap drops the oldest sessions rather than an arbitrary
-    # set. mtime is used rather than the name because session directory names are
-    # UUID-bearing and do not sort chronologically.
-    try:
-        session_dirs.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-    except OSError:
-        pass
-    if len(session_dirs) > MAX_SESSIONS_SCANNED:
-        skipped_sessions = len(session_dirs) - MAX_SESSIONS_SCANNED
-        session_dirs = session_dirs[:MAX_SESSIONS_SCANNED]
-
-    for item in loose_files:
+    for item in kept_files:
         content = _read_file(item)
         if content:
-            if len(content) == MAX_FILE_BYTES:
-                truncated_files += 1
             texts.append(content)
 
-    for session_dir in session_dirs:
+    for session_dir in kept_dirs:
         try:
             subitems = list(session_dir.iterdir())
         except OSError:
             continue
-        for subitem in subitems:
-            if subitem.is_file() and subitem.suffix.lower() in text_extensions:
-                content = _read_file(subitem)
-                if content:
-                    if len(content) == MAX_FILE_BYTES:
-                        truncated_files += 1
-                    texts.append(content)
+        contents = [_read_file(s) for s in subitems if s.is_file() and s.suffix.lower() in text_extensions]
+        joined = "\n".join(c for c in contents if c)
+        if joined:
+            texts.append(joined)
 
     # A cap that hides its own size turns a sampled result into one that reads as
     # complete. Reported on stderr rather than through a logger because this module
@@ -285,7 +307,7 @@ def _collect_session_texts(sessions_dir: Path) -> List[str]:
     if skipped_sessions or truncated_files:
         print(
             "[preference_tracker] sampled history: skipped %d older session(s), "
-            "truncated %d file(s) at %d bytes" % (skipped_sessions, truncated_files, MAX_FILE_BYTES),
+            "truncated %d file(s) at %d characters" % (skipped_sessions, truncated_files, MAX_FILE_BYTES),
             file=sys.stderr,
         )
 
@@ -327,12 +349,16 @@ def load_stored_preferences(
 ) -> Dict[str, Any]:
     """Load previously stored preferences from disk.
 
+    Keys the file lacks are filled from the empty structure, so a hand-written or
+    older file can still be reported.
+
     Args:
         preferences_file: Path to the JSON preferences file.
                           Defaults to ~/.claude/memory/user-preferences.json.
 
     Returns:
-        Dict with stored preferences, or empty structure if file does not exist.
+        Dict with stored preferences, or the empty structure if the file does not
+        exist, is not readable JSON or does not hold an object.
     """
     if preferences_file is None:
         preferences_file = PREFERENCES_FILE
@@ -343,9 +369,11 @@ def load_stored_preferences(
 
     try:
         data = json.loads(preferences_file.read_text(encoding="utf-8"))
-        return data
-    except (json.JSONDecodeError, OSError):
+    except (ValueError, OSError):
         return _empty_preferences()
+    if not isinstance(data, dict):
+        return _empty_preferences()
+    return {**_empty_preferences(), **data}
 
 
 def save_preferences(
@@ -390,49 +418,6 @@ def _empty_preferences() -> Dict[str, Any]:
     }
 
 
-def merge_preferences(
-    existing: Dict[str, Any],
-    new: Dict[str, Any],
-) -> Dict[str, Any]:
-    """Merge newly computed preferences with previously stored ones.
-
-    Combines counts from both sources and re-ranks. New data takes precedence
-    for metadata fields (timestamp, sessions_dir, sessions_analysed).
-
-    Args:
-        existing: Previously stored preferences dict.
-        new: Freshly computed preferences dict.
-
-    Returns:
-        Merged preferences dict.
-    """
-    merged = dict(new)  # Start from new
-
-    for key in ("preferred_skills", "preferred_agents", "common_task_types"):
-        existing_items = {item["name"]: item for item in existing.get(key, [])}
-        new_items = {item["name"]: item for item in new.get(key, [])}
-
-        combined: Dict[str, Dict[str, Any]] = {}
-        for name, item in existing_items.items():
-            combined[name] = item.copy()
-        for name, item in new_items.items():
-            if name in combined:
-                combined[name]["count"] += item["count"]
-                combined[name]["score"] = combined[name]["count"] / max(new.get("sessions_analysed", 1), 1)
-            else:
-                combined[name] = item.copy()
-
-        # Filter and re-rank
-        ranked = sorted(
-            [v for v in combined.values() if v["count"] >= MIN_OCCURRENCES],
-            key=lambda x: x["count"],
-            reverse=True,
-        )
-        merged[key] = ranked
-
-    return merged
-
-
 # ============================================================================
 # CLI ENTRY POINT
 # ============================================================================
@@ -465,12 +450,12 @@ def _print_human(prefs: Dict[str, Any]) -> None:
 
 def main() -> int:
     """CLI entry point for preference_tracker.py."""
-    parser = argparse.ArgumentParser(description="Track user preferences from Claude session history.")
+    parser = argparse.ArgumentParser(description="Count skill, agent and task-type words in session history.")
     parser.add_argument(
         "sessions_dir",
         nargs="?",
         default=None,
-        help="Sessions directory to analyse (default: {}/)".format(display_path("logs", "sessions")),
+        help="Sessions directory to analyse (default: the pipeline's sessions root)",
     )
     parser.add_argument(
         "--json",
@@ -480,7 +465,7 @@ def main() -> int:
     parser.add_argument(
         "--update",
         action="store_true",
-        help="Merge and save computed preferences to {}".format(display_path("memory", "user-preferences.json")),
+        help="Replace the stored file with this scan: {}".format(display_path("memory", "user-preferences.json")),
     )
     parser.add_argument(
         "--show-stored",
@@ -501,14 +486,10 @@ def main() -> int:
     prefs = track_preferences(sessions_dir)
 
     if args.update:
-        existing = load_stored_preferences()
-        merged = merge_preferences(existing, prefs)
-        ok = save_preferences(merged)
-        if not ok:
+        if not save_preferences(prefs):
             print("ERROR: Failed to save preferences.", file=sys.stderr)
             return 1
         print(f"Preferences saved to {PREFERENCES_FILE}")
-        prefs = merged
 
     if args.json:
         print(json.dumps(prefs, indent=2))

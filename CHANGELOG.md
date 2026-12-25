@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.7] - 2026-12-25
+
+### Fixed
+- The user preferences policy now says what the code does: it counts skill, agent and task-type words in recent sessions, and nothing applies the result. The track, load, apply, override and logging claims are removed, and README lists it under Level 1 without the persona, Hinglish and output-style claims (#388).
+- The history count counts a session once however many files it has, and matches whole words only, so `latest`, `prefix` and `capital` no longer count. Negation is still not understood (#388).
+- Loose files in the sessions root now have the same newest-25 cap as session folders (#388).
+- `preference_tracker --update` replaces the stored counts instead of adding the fresh ones to them; `merge_preferences` is removed (#388).
+- The tracker's command line is documented as `python -m`, reads the pipeline's sessions root by default, and reports a stored file that lacks its keys instead of raising `KeyError` (#388).
+
+---
+
 ## [2.7.6] - 2026-12-25
 
 ### Fixed
