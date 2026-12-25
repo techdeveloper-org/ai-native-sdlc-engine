@@ -3,7 +3,7 @@
 > **The Universal, Model-Agnostic Zero-Debt SDLC Automation Framework**
 > *Automate the entire software engineering lifecycle — from task planning to merged PR — with continuous technical debt auto-remediation across any AI model, IDE, terminal, or CI/CD pipeline.*
 
-**Version:** 2.7.16 | **Last Updated:** 2026-12-26
+**Version:** 2.7.17 | **Last Updated:** 2026-12-26
 
 [![Version](https://img.shields.io/badge/Version-2.1.1-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-green)](https://python.org)
@@ -116,7 +116,7 @@ flowchart LR
     subgraph P2["PHASE 2: Architecture & Construction (Level 2)"]
         direction TB
         S2["<b>Stage 2: AST CallGraph Scan</b><br/>Blast Radius · Complexity · Patterns<br/><i>(Policies 10-14)</i>"]
-        S3["<b>Stage 3: Planning & Models</b><br/>[BLOCKING] Plan Mode · Flash/Sonnet/Opus<br/><i>(Policies 15-20)</i>"]
+        S3["<b>Stage 3: Planning & Models</b><br/>Plan (advisory) · Flash/Sonnet/Opus<br/><i>(Policies 15-20)</i>"]
         S4["<b>Stage 4: Workspace & Issues</b><br/>[BLOCKING] Issue #N · MCP · Sandbox<br/><i>(Policies 21-25)</i>"]
         S5["<b>Stage 5: Implementation & DB</b><br/>Clean Arch · Level 2.2 Docstrings · Expand-Contract<br/><i>(Policies 26-32)</i>"]
         S2 --> S3 --> S4 --> S5
@@ -167,7 +167,7 @@ The table below provides a high-level summary of the 11 execution stages, their 
 | **Stage 0 (Level 0)** | Pre-Flight Sanitization | Policies 1–4, 6 (Path, UTF-8, Unicode, Recovery, Context) | Clean workspace; backslash drive paths and `.py` UTF-8/BOM findings cleared or reported. Policy 6 is advice only and runs in Level 1. |
 | **Stage 1 (Level 1)** | Context & State Sync | Policies 5, 7–9 (History Count, Session, Budget, Context) | Session ID resolved. Policy 8 is guidance only: no spend cap. Policy 9 is report only. |
 | **Stage 2 (Level 2, Step 0)** | AST CallGraph Pre-Analysis | Policies 10–14 (CallGraph, CodeGraph, Patterns, Scripts, routing reference) | Callers of the files the task names reported with a low, medium or high risk. Circular dependencies are not detected. |
-| **Stage 3 (Level 2, Step 1)** | Planning & Model Routing | Policies 15–20 (Plan Mode, Breakdown, Models, Anti-Hallucination, Consultation, Prompt) | **BLOCKING**: Plan approved first, atomic subtasks in `task.md`, zero hallucinated APIs. |
+| **Stage 3 (Level 2, Step 1)** | Planning & Model Routing | Policies 15–20 (Plan Mode, Breakdown, Models, Anti-Hallucination, Consultation, Prompt) | Plan approval is advisory, not enforced (policy 15). Atomic subtasks in `task.md`, zero hallucinated APIs. |
 | **Stage 4 (Level 2, Steps 2-3)** | Workspace & Issue Lifecycle | Policies 21–25 (GitHub Issue, MCP, File Sandboxing, Progress, Failure KB) | **BLOCKING**: GitHub Issue `#N` linked, MCP servers verified, protected files locked. |
 | **Stage 5 (Level 2, Step 4)** | Implementation & DB Evolution | Policies 26–32 (Clean Arch, Tool Opt, Parallel, Docstrings, Standards, DB, Error Recovery) | Clean Architecture/SRP, Level 2.2 Docstrings, zero inline narration, expand-contract DB. |
 | **Stage 6 (Level 2, Step 4b)** | Triad Test Generation | Policies 33–34 (Test Case Policy, Test Generation) | **BLOCKING**: Positive, Negative, and Edge-Case parameterized test suites passing. |
@@ -224,18 +224,18 @@ The following sections explain the exact chronological execution order across ea
 
 #### Stage 3: Task Planning, Model Routing & Prompt Assembly (Level 2 Step 1, Steps 15–20)
 * **Chronological Position**: **Step 4 (T = 3)**. Formal planning, model assignment, and prompt generation.
-* **Why this order?**: Prevents premature coding, enforces Plan Mode approval, and eliminates hallucinated libraries before execution.
+* **Why this order?**: Prevents premature coding, recommends a plan before writing, and eliminates hallucinated libraries before execution.
 
 | Step # | Policy Specification | Execution Class | Enforced Rule & Invariant | Downstream Output / Handoff |
 |:---:|:---|:---:|:---|:---|
-| **15** | [`policies/task-phase-enforcement-policy.md`](policies/task-phase-enforcement-policy.md) | **BLOCKING GATE** | **STRICT PLAN MODE**: Forbids all write actions, file edits, or commits until explicit plan approval. | Plan Mode active flag |
+| **15** | [`policies/task-phase-enforcement-policy.md`](policies/task-phase-enforcement-policy.md) | Guidance (not enforced) | Break work into tasks and phases. The engine blocks no write, edit or commit and has no plan approval step; use Claude Code's own plan mode if you want one. | None |
 | **16** | [`policies/automatic-task-breakdown-policy.md`](policies/automatic-task-breakdown-policy.md) | Transformative | Deconstructs incoming objectives into sequential, atomic sub-phases with verifiable acceptance criteria. | `task.md` / `task-breakdown.json` |
 | **17** | [`policies/intelligent-model-selection-policy.md`](policies/intelligent-model-selection-policy.md) | Optimization | Routes subtasks to the optimal model tier: Haiku/Flash (fast parsing), Sonnet (coding), Opus (architecture). | Model-to-subtask mapping |
 | **18** | [`policies/anti-hallucination-enforcement.md`](policies/anti-hallucination-enforcement.md) | Blocking Guard | Verifies that all referenced packages, classes, and APIs exist in the repository AST or declared dependencies. | AST grounding verification |
 | **19** | [`policies/proactive-consultation-policy.md`](policies/proactive-consultation-policy.md) | Decision Matrix | Scores ambiguity [1–10]: applies conservative defaults for Low [1–3], consults rules for Med [4–7], escalates High [8–10]. | Risk resolution ledger |
 | **20** | [`policies/prompt-generation-policy.md`](policies/prompt-generation-policy.md) | Transformative | Constructs master system prompts with anti-drift rules, tool schemas, and domain skills; isolates prompt budget. | Master execution prompt |
 
-* **Gate Exit Criterion**: Approved implementation plan in place, zero hallucinated imports, and master prompt compiled.
+* **Gate Exit Criterion**: Zero hallucinated imports and master prompt compiled. Plan approval is not a gate.
 
 #### Stage 4: Workspace Provisioning & Issue Tracking (Level 2 Steps 2–3, Steps 21–25)
 * **Chronological Position**: **Step 5 (T = 4)**. Workspace sandboxing and ticket provisioning.
@@ -496,7 +496,7 @@ The engine operates under **47 autonomous governance policies** housed in [`poli
 |---|---|---|
 | [`policies/cost-and-token-budget-policy.md`](policies/cost-and-token-budget-policy.md) | Guidance, not enforced: no spend cap, turn cap or cost-based model routing. Records what the auto-fixer and LLM providers actually do. | With `LLM_PROVIDER=auto` and an API key configured, paid APIs are used with no cap. `LLM_PROVIDER=claude_cli` alone does not prevent that: unset `ANTHROPIC_API_KEY` too, or the `claude` CLI bills it. |
 | [`policies/automatic-task-breakdown-policy.md`](policies/automatic-task-breakdown-policy.md) | Mandates structured task decomposition into numbered sub-tasks with status tracking. | A request like "build payment webhook" is decomposed into 4 discrete tasks (DTO validation, HMAC verification, DB persistence, audit event) before any coding starts. |
-| [`policies/task-phase-enforcement-policy.md`](policies/task-phase-enforcement-policy.md) | Mandatory blocking policy enforcing phase transitions and stop conditions. | Blocks the engine from advancing to "Step 5: PR Review" if "Step 4: Implementation" has failing tests or unaddressed compilation errors. |
+| [`policies/task-phase-enforcement-policy.md`](policies/task-phase-enforcement-policy.md) | Advisory task and phase breakdown. The pipeline does not block on a failed step. | If "Step 4: Implementation" fails, Step 5 still runs and may merge; a warning is added to the review issues and the summary. The quality gate runs after the PR and merge step and runs no tests or compile. |
 | [`policies/task-progress-tracking-policy.md`](policies/task-progress-tracking-policy.md) | Mandates real-time tracking of tasks and status updates in `task.md`. | Updates `task.md` with checkboxes `[x]` as each sub-task finishes, giving developers live visibility into execution progress. |
 | [`policies/prompt-generation-policy.md`](policies/prompt-generation-policy.md) | Enforces strict prompt composition, role constraints, and context isolation. | Packages task instructions with exact file paths, constraints, and acceptance criteria while excluding noisy conversational chat history. |
 | [`policies/intelligent-model-selection-policy.md`](policies/intelligent-model-selection-policy.md) | Dynamically routes tasks to the optimal model (Claude, GPT, Gemini, Ollama) based on complexity and cost. | Routes trivial typo fixes to Haiku/Flash to minimize cost and latency, while routing complex multi-file architectural refactoring to Claude Opus or GPT-4o. |

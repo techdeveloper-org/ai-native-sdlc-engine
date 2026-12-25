@@ -283,7 +283,9 @@ def _build_summary_text(summary: dict, state: FlowState) -> str:
     else:
         lines.append("  Files Modified: 0")
 
-    lines += ["", "  Status: %s" % summary.get("status", "UNKNOWN"), "=" * 60]
+    lines.append("")
+    lines += ["  WARNING: %s" % warning for warning in summary.get("warnings", [])]
+    lines += ["  Status: %s" % summary.get("status", "UNKNOWN"), "=" * 60]
     return "\n".join(lines)
 
 
@@ -309,6 +311,7 @@ def step8_final_summary_generation(state: FlowState) -> Dict[str, Any]:
         pr_merged = state.get("step5_merged", False)
         modified_files = state.get("step4_modified_files", [])
         plan_used = state.get("step1_plan_required", False)
+        step4_failed = "ERROR" in (state.get("step4_status"), state.get("step4_implementation_status"))
 
         summary = {
             "task_type": task_type,
@@ -323,6 +326,7 @@ def step8_final_summary_generation(state: FlowState) -> Dict[str, Any]:
             "files_modified": len(modified_files),
             "modified_files_list": modified_files[:20],
             "status": "COMPLETED",
+            "warnings": ["Step 4 (implementation) failed"] if step4_failed else [],
             "timestamp": _dt.datetime.now().isoformat(),
         }
 

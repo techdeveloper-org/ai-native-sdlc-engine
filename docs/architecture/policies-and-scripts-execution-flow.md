@@ -233,7 +233,8 @@ BEFORE Write/Edit/Bash/Read:
    - Nothing checks that README, SRS or CLAUDE.md were read
    - Reading them before coding is advice (policies/context-reading-policy.md)
 
-2. Level 3.1: Task Breakdown Enforcement
+2. Level 3.1: Task Breakdown Enforcement (inactive)
+   - Not run: the hook is unregistered and nothing writes the flag (policies/task-phase-enforcement-policy.md)
    ✓ Check .task-breakdown-pending flag
    ✓ If set, BLOCK Write/Edit until TaskCreate called
 

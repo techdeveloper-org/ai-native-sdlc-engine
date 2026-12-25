@@ -255,6 +255,15 @@ def check_checkpoint_pending(tool_name):
 
 
 def check_task_breakdown_pending(tool_name):
+    """Inactive: this check cannot block through the dispatcher.
+
+    ``_evaluate_tool_call`` passes ``(tool_name, tool_input)`` to every policy
+    and swallows errors, so this one-argument function raises TypeError and the
+    task-breakdown gate is silently skipped. The hook is also unregistered (ADR-006).
+
+    Nothing writes the flag either.
+    It is reported here and in task-phase-enforcement-policy.md, not made live.
+    """
     if tool_name not in BLOCKED_WHILE_CHECKPOINT_PENDING:
         return [], []
     sid = get_current_session_id()
@@ -272,6 +281,13 @@ def check_task_breakdown_pending(tool_name):
 
 
 def check_skill_selection_pending(tool_name):
+    """Inactive: this check cannot block through the dispatcher.
+
+    ``_evaluate_tool_call`` passes ``(tool_name, tool_input)`` to every policy
+    and swallows errors, so this one-argument function raises TypeError and the
+    skill-selection gate is silently skipped. The hook is also unregistered (ADR-006).
+    It is reported here and in task-phase-enforcement-policy.md, not made live.
+    """
     if tool_name not in BLOCKED_WHILE_CHECKPOINT_PENDING:
         return [], []
     sid = get_current_session_id()

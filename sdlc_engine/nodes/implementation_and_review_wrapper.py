@@ -30,7 +30,6 @@ except ImportError:
 # No fallback: a stand-in would drop the dry-run guard without saying so.
 from sdlc_engine.pipeline.subgraph import _run_step  # noqa: E402
 
-
 try:
     from sdlc_engine.pipeline.infrastructure import get_infra
 except ImportError:  # pragma: no cover
@@ -435,7 +434,9 @@ def step5_pull_request_node(state: FlowState) -> Dict[str, Any]:
                             % (len(removed) - 5)
                         )
                     result["step5_review_issues"] = existing_issues
-                    logger.warning("[v2] Step 5 CallGraph review: {} removed or unrecognised method(s) had callers", len(removed))
+                    logger.warning(
+                        "[v2] Step 5 CallGraph review: {} removed or unrecognised method(s) had callers", len(removed)
+                    )
                 breaking = impact_review.get("breaking_changes", [])
                 if breaking:
                     result["step5_breaking_changes"] = breaking
@@ -510,6 +511,14 @@ def step5_pull_request_node(state: FlowState) -> Dict[str, Any]:
     )
     if result.get("step5_merged") and found:
         warning = "WARNING: the PR was already merged; the call graph review and quality gate ran after the merge"
+        result["step5_review_issues"] = [*result.get("step5_review_issues", []), warning]
+        logger.warning("[v2] Step 5 {}", warning)
+
+    if "ERROR" in (state.get("step4_status"), state.get("step4_implementation_status")):
+        warning = (
+            "WARNING: Step 4 (implementation) failed; Step 5 ran anyway, "
+            "and its review and quality gate results do not reflect that failure"
+        )
         result["step5_review_issues"] = [*result.get("step5_review_issues", []), warning]
         logger.warning("[v2] Step 5 {}", warning)
 

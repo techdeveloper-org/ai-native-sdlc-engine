@@ -2,23 +2,27 @@
 post_tool_tracker/policies/phase_complexity.py - Phase-complexity enforcement.
 
 Covers two checks:
-  1. check_level_3_8_phase_requirement() - BLOCKING: Write/Edit requires TaskCreate
-     when complexity >= 6.
+  1. check_level_3_8_phase_requirement() - warning only: reports a Write/Edit
+     made without TaskCreate when complexity >= 6.
   2. warn_phase_complexity() - Non-blocking stderr warning when Write/Edit is
      called without any TaskCreate at complexity >= 6.
 
-Policy: task-phase-enforcement-policy.md
+PostToolUse runs after the write has happened, so nothing here can prevent one,
+and the hook is unregistered (ADR-006). The complexity read here is the trace's
+own value, not the 1-25 combined score.
+
+Policy: task-phase-enforcement-policy.md (advisory)
 """
 
 import sys
 
 
 def check_level_3_8_phase_requirement(tool_name, flow_ctx, state):
-    """Level 3.8: BLOCK Write/Edit if complexity >= 6 and 0 TaskCreate calls.
+    """Level 3.8: warn after a Write/Edit at complexity >= 6 with 0 TaskCreate calls.
 
     Policy: task-phase-enforcement-policy.md
-    Rule: High-complexity tasks MUST use phased execution via TaskCreate.
-    This converts the previous warn-only behaviour into a hard block.
+    Warning only: the tool has already run when this is called. The True result
+    and the "BLOCKED" wording of the message do not undo or prevent the write.
 
     Args:
         tool_name (str):  Current tool being invoked.
@@ -26,7 +30,7 @@ def check_level_3_8_phase_requirement(tool_name, flow_ctx, state):
         state (dict):     Session progress dict with 'tasks_created' key.
 
     Returns:
-        (bool, str): (True, message) if blocked, (False, '') otherwise.
+        (bool, str): (True, message) if a warning applies, (False, '') otherwise.
     """
     BLOCKED_TOOLS = {"Write", "Edit", "NotebookEdit"}
     if tool_name not in BLOCKED_TOOLS:

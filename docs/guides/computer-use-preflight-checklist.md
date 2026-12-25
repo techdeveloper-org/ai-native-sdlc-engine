@@ -59,8 +59,8 @@ Check:    jq '.tasks_completed' session-progress.json → Should match actual ta
 #### D. Task Breakdown Flag
 ```
 Location: ~/.claude/memory/logs/sessions/{SESSION_ID}/flags/task-breakdown-pending.json
-Required: Flag indicates task enforcement active
-Check:    test -f flags/task-breakdown-pending.json → Should exist when needed
+Required: Nothing. Task enforcement is inactive
+Check:    none. Nothing writes this flag, so it does not exist
 ```
 
 #### E. Work Summary

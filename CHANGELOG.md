@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.17] - 2026-12-26
+
+### Fixed
+- The task-phase-enforcement policy and README now say what happens: advisory only. There is no plan mode or approval step in the engine, nothing blocks Step 5 on failing tests or compile errors, and the quality gate runs after the pull request and merge call without running tests or a compile (#410).
+- When Step 4 fails, Step 5 adds a warning to `step5_review_issues` and Step 8 adds one to the final summary. Routing and auto merge are unchanged (#410).
+- In full mode the Step 8 `execution-summary.txt` is no longer overwritten by the one-line quick summary: `step8_summary_saved` is now declared in FlowState (#410).
+- Hook docstrings say the task-breakdown and skill-selection checks cannot block through the dispatcher, and that the phase complexity check is a warning only. The hooks stay unregistered (#410).
+
 ## [2.7.16] - 2026-12-26
 
 ### Fixed
