@@ -90,6 +90,34 @@ def _resolve_pipeline_session_id(state):
     return generated
 
 
+def _swap_project_session(session_id, project_root):
+    """Record this session as the project's latest and return the one before it.
+
+    The record is kept on disk so that separate processes can chain, and is
+    updated under a lock so that concurrent runs do not drop each other's entry.
+
+    Args:
+        session_id: Canonical ID of the session now starting.
+        project_root: Project directory; nothing is recorded when empty.
+
+    Returns:
+        str: The project's previous session ID, or "" when there is none.
+    """
+    if not project_root:
+        return ""
+    key = os.path.normcase(os.path.realpath(str(project_root)))
+    previous = []
+
+    def _swap(latest):
+        previous.append(latest.get(key, ""))
+        latest[key] = session_id
+        return latest
+
+    path = _LEVEL1_SESSION_LOGS_DIR.parent / ".last-session-by-project.json"
+    written = _session_context().locked_json_update(path, _swap, default={})
+    return previous[0] if written is not None else ""
+
+
 def node_session_loader(state):
     """Create and load session in ~/.claude/logs/sessions/{session_id}/.
 
@@ -106,10 +134,7 @@ def node_session_loader(state):
         session_path = _LEVEL1_SESSION_LOGS_DIR / session_id
         session_path.mkdir(parents=True, exist_ok=True)
 
-        # Save session metadata
         # user_message: try state first, then env var fallback (set by run_langgraph_engine)
-        import os
-
         user_msg = state.get("user_message", "") or os.environ.get("CURRENT_USER_MESSAGE", "")
 
         session_meta = {
@@ -119,8 +144,11 @@ def node_session_loader(state):
             },
             "user_message": user_msg,
         }
+        if _session_context().is_synthetic_session_id(session_id):
+            session_meta["metadata"]["synthetic"] = True
 
         meta_file = session_path / "session.json"
+        first_run_of_session = not meta_file.exists()
         with open(meta_file, "w", encoding="utf-8") as f:
             json.dump(session_meta, f, indent=2)
 
@@ -135,13 +163,13 @@ def node_session_loader(state):
 
         # ---- Best-effort: session chaining (link to previous session) ----
         try:
-            prev_session_id = os.environ.get("PREVIOUS_SESSION_ID", "")
-            if prev_session_id and prev_session_id != session_id:
+            prev_session_id = _swap_project_session(session_id, state.get("project_root", ""))
+            if first_run_of_session and prev_session_id and prev_session_id != session_id:
                 try:
-                    from sdlc_engine.mcp.session_hooks import link_sessions, tag_session  # noqa: F811
+                    from sdlc_engine.mcp.session_hooks import link_sessions
 
-                    link_sessions(session_id, prev_session_id)
-                    result["session_parent_id"] = prev_session_id
+                    if link_sessions(session_id, prev_session_id):
+                        result["session_parent_id"] = prev_session_id
                 except Exception as exc:
                     logger.debug(f"[session_loader] session chaining skipped: {exc}")
 
@@ -167,9 +195,6 @@ def node_session_loader(state):
                     tag_session(session_id, ",".join(_auto_tags))
                 except Exception as exc:
                     logger.debug(f"[session_loader] session tagging skipped: {exc}")
-
-            # Set PREVIOUS_SESSION_ID for next session
-            os.environ["PREVIOUS_SESSION_ID"] = session_id
         except Exception as _chain_exc:
             result["session_chaining_available"] = False
             print(

@@ -24,6 +24,7 @@ Windows-safe: ASCII only, no Unicode characters.
 
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -38,6 +39,7 @@ _MAX_SESSION_ID_LEN = 128
 _ALLOWED_ID_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
 _LOCK_TIMEOUT_SEC = 5.0
 _LOCK_POLL_SEC = 0.02
+_MINTED_ID_RE = re.compile(r"SESSION-\d{8}-\d{6}-(?:[A-Z0-9]{4}|[0-9a-f]{8})")
 
 
 def get_memory_base():
@@ -142,6 +144,21 @@ def normalize_session_id(raw):
         return ""
 
     return SESSION_PREFIX + body
+
+
+def is_synthetic_session_id(session_id):
+    """Tell whether an ID has the shape the engine mints when it has none.
+
+    The shape is judged rather than a flag carried from the mint, so the answer
+    survives a later run that reuses the ID through the pointer file.
+
+    Args:
+        session_id: Canonical session identifier.
+
+    Returns:
+        bool: True for ``SESSION-<date>-<time>-<suffix>``.
+    """
+    return bool(_MINTED_ID_RE.fullmatch(session_id or ""))
 
 
 def bind_session(payload):

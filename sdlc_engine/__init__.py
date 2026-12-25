@@ -14,7 +14,7 @@ from importlib.machinery import ModuleSpec
 from types import ModuleType
 from typing import Any
 
-__version__ = "2.7.8"
+__version__ = "2.7.9"
 
 # Compatibility aliases: sdlc_engine.<alias> is the module on the right
 _SUBMODULE_MAP = {

@@ -3,7 +3,7 @@
 > **The Universal, Model-Agnostic Zero-Debt SDLC Automation Framework**
 > *Automate the entire software engineering lifecycle — from task planning to merged PR — with continuous technical debt auto-remediation across any AI model, IDE, terminal, or CI/CD pipeline.*
 
-**Version:** 2.7.8 | **Last Updated:** 2026-12-25
+**Version:** 2.7.9 | **Last Updated:** 2026-12-25
 
 [![Version](https://img.shields.io/badge/Version-2.1.1-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-green)](https://python.org)
@@ -109,7 +109,7 @@ flowchart LR
     subgraph P1["PHASE 1: Foundation & Context Sync (Levels 0-1)"]
         direction TB
         S0["<b>Stage 0: Pre-Flight Guard</b><br/>Paths · UTF-8 · Unicode · Recovery<br/><i>(Policies 1-4, 6)</i>"]
-        S1["<b>Stage 1: Context & State Sync</b><br/>Session UUID · Spend Caps · Token Budget<br/><i>(Policies 5, 7-9)</i>"]
+        S1["<b>Stage 1: Context & State Sync</b><br/>Session ID · Spend Caps · Token Budget<br/><i>(Policies 5, 7-9)</i>"]
         S0 --> S1
     end
 
@@ -165,7 +165,7 @@ The table below provides a high-level summary of the 11 execution stages, their 
 | Stage & Level | Phase Scope | Governing Policies | Enforced Gates & Exit Invariants |
 |:---|:---|:---|:---|
 | **Stage 0 (Level 0)** | Pre-Flight Sanitization | Policies 1–4, 6 (Path, UTF-8, Unicode, Recovery, Context) | Clean workspace; backslash drive paths and `.py` UTF-8/BOM findings cleared or reported. Policy 6 is advice only and runs in Level 1. |
-| **Stage 1 (Level 1)** | Context & State Sync | Policies 5, 7–9 (History Count, Session, Budget, Compaction) | Unique session UUID, $2/task budget ceiling armed, context headroom sized. |
+| **Stage 1 (Level 1)** | Context & State Sync | Policies 5, 7–9 (History Count, Session, Budget, Compaction) | Session ID resolved, $2/task budget ceiling armed, context headroom sized. |
 | **Stage 2 (Level 2, Step 0)** | AST CallGraph Pre-Analysis | Policies 10–14 (CallGraph, CodeGraph, Patterns, Scripts, Decision Engine) | Complete blast radius mapped, circular dependencies flagged, risk score [1–25]. |
 | **Stage 3 (Level 2, Step 1)** | Planning & Model Routing | Policies 15–20 (Plan Mode, Breakdown, Models, Anti-Hallucination, Consultation, Prompt) | **BLOCKING**: Plan approved first, atomic subtasks in `task.md`, zero hallucinated APIs. |
 | **Stage 4 (Level 2, Steps 2-3)** | Workspace & Issue Lifecycle | Policies 21–25 (GitHub Issue, MCP, File Sandboxing, Progress, Failure KB) | **BLOCKING**: GitHub Issue `#N` linked, MCP servers verified, protected files locked. |
@@ -197,16 +197,16 @@ The following sections explain the exact chronological execution order across ea
 
 #### Stage 1: Context & State Synchronization (Level 1, Steps 5 and 7–9)
 * **Chronological Position**: **Step 2 (T = 1)**. Runs after environment sanitization to provision session boundaries and spend caps.
-* **Why this order?**: Multi-terminal safety and spend caps must be active before invoking LLM calls to prevent runaway loops.
+* **Why this order?**: A session ID and spend caps must be in place before invoking LLM calls to prevent runaway loops.
 
 | Step # | Policy Specification | Execution Class | Enforced Rule & Invariant | Downstream Output / Handoff |
 |:---:|:---|:---:|:---|:---|
 | **5** | [`policies/user-preferences-policy.md`](policies/user-preferences-policy.md) | Report only | Counts skill, agent and task-type words in recent session files and records the result; nothing applies it. | `preferences_data` |
-| **7** | [`policies/session-management-policy.md`](policies/session-management-policy.md) | Transformative | Provisions unique UUID session ID, establishes isolated memory partition, and initializes SQLite ledger. | `_SESSION_ID`, session ledger |
+| **7** | [`policies/session-management-policy.md`](policies/session-management-policy.md) | Transformative | Uses the supplied or last session ID (else mints one), records the run in a session folder and links it to the project's previous session. No restore, no ledger; IDs can be shared between runs. | `session_id`, `session.json` |
 | **8** | [`policies/cost-and-token-budget-policy.md`](policies/cost-and-token-budget-policy.md) | Blocking Guard | Sets hard spend ceilings ($2/task, $10/session), initializes token tracking, and caps auto-fix loops at 3. | Budget limits & token monitors |
 | **9** | [`policies/context-management-policy.md`](policies/context-management-policy.md) | Guardrail | Allocates token headroom across 4 tiers; arms auto-compaction and AST deduplication at 75% capacity. | Context budget window |
 
-* **Gate Exit Criterion**: Session ledger active, spending caps armed, and context budget allocated.
+* **Gate Exit Criterion**: Session folder created, spending caps armed, and context budget allocated.
 
 #### Stage 2: AST CallGraph Scan & Pre-Analysis (Level 2 Step 0, Steps 10–14)
 * **Chronological Position**: **Step 3 (T = 2)**. Pre-code archaeology phase.
@@ -542,7 +542,7 @@ The engine operates under **47 autonomous governance policies** housed in [`poli
 
 | Policy & Specification | Core Behavioral Rule | Practical Real-World Example |
 |---|---|---|
-| [`policies/session-management-policy.md`](policies/session-management-policy.md) | Multi-window session isolation, session ID tracking, and state persistence. | Isolates session states between multiple terminal tabs using unique session IDs (`SESSION-20261113-...`). |
+| [`policies/session-management-policy.md`](policies/session-management-policy.md) | Session ID tracking, per-project chaining and per-run records. Terminals are not isolated unless each passes its own ID. | `--session-id=<id>` keeps a run in its own folder; without it the last session ID is reused. |
 | [`policies/context-management-policy.md`](policies/context-management-policy.md) | Context budgeting, token limits, and compaction triggers. | Automatically triggers context summarization when token usage reaches 75% of model capacity. |
 | [`policies/metrics-monitoring-policy.md`](policies/metrics-monitoring-policy.md) | Telemetry, Prometheus metric exports, and execution latency tracking. | Exports `pipeline_runs_total` and `step_duration_seconds` to Prometheus on port 9090 for observability dashboards. |
 | [`policies/documentation-update-policy.md`](policies/documentation-update-policy.md) | Step 13 policy mandating synchronized documentation updates after any code modification. | If an API parameter is added to a controller, Step 13 updates OpenAPI specs and `README.md` in the same commit. |
@@ -677,7 +677,7 @@ We extend our sincere thanks to **[Piyush Makhija (@techdeveloper-org)](https://
 | [`techdeveloper-org/mcp-policy-enforcement`](https://github.com/techdeveloper-org/mcp-policy-enforcement) | Autonomous 47-policy compliance monitoring and pipeline health verification | [Piyush Makhija](https://github.com/techdeveloper-org) |
 | [`techdeveloper-org/mcp-pre-tool-gate`](https://github.com/techdeveloper-org/mcp-pre-tool-gate) | Pre-execution safety validation, command sanitization, and failure KB screening | [Piyush Makhija](https://github.com/techdeveloper-org) |
 | [`techdeveloper-org/mcp-post-tool-tracker`](https://github.com/techdeveloper-org/mcp-post-tool-tracker) | Post-execution milestone tracking, telemetry logging, and commit readiness checks | [Piyush Makhija](https://github.com/techdeveloper-org) |
-| [`techdeveloper-org/mcp-session-mgr`](https://github.com/techdeveloper-org/mcp-session-mgr) | Multi-terminal isolated session persistence, conversation tagging, and SQLite ledgers | [Piyush Makhija](https://github.com/techdeveloper-org) |
+| [`techdeveloper-org/mcp-session-mgr`](https://github.com/techdeveloper-org/mcp-session-mgr) | Session records, conversation tagging and chain links in JSON files | [Piyush Makhija](https://github.com/techdeveloper-org) |
 | [`techdeveloper-org/mcp-vector-db`](https://github.com/techdeveloper-org/mcp-vector-db) | Semantic RAG indexing, call-trace embedding storage, and similarity search | [Piyush Makhija](https://github.com/techdeveloper-org) |
 | [`techdeveloper-org/mcp-llm-router`](https://github.com/techdeveloper-org/mcp-llm-router) | Complexity-based model tier classification and dynamic multi-provider routing | [Piyush Makhija](https://github.com/techdeveloper-org) |
 | [`techdeveloper-org/mcp-llm-provider`](https://github.com/techdeveloper-org/mcp-llm-provider) | Unified generation gateway across Gemini, Claude, OpenAI, and Ollama | [Piyush Makhija](https://github.com/techdeveloper-org) |
