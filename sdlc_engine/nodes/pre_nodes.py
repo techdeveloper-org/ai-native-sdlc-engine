@@ -119,6 +119,12 @@ def sdlc_init_node(state: FlowState) -> Dict[str, Any]:
 
     CRITICAL: Must resolve to REAL session directory, never "unknown".
     Fallback chain: state.session_path -> state.session_id -> env CURRENT_SESSION_ID
+
+
+    It also sets user_preferences_context when preferences_data is present, even
+    if every list in it is empty. Nothing reads that field: skill_hints copies
+    preferred_skills, while model_hint and complexity_threshold read keys that
+    preferences_data never holds, so they are always "" and 7.
     """
 
     session_path = state.get("session_path", "")
@@ -167,7 +173,6 @@ def sdlc_init_node(state: FlowState) -> Dict[str, Any]:
     if workflow_memory:
         result["workflow_memory_file"] = str(Path(session_path) / "workflow-memory.json")
 
-    # Extract user preferences into pre-computed context for Steps 1, 5, 7
     try:
         prefs = state.get("preferences_data") or {}
         if prefs:

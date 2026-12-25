@@ -265,8 +265,7 @@ class FlowState(TypedDict, total=False):
     step0_callgraph_error: Optional[str]
     step0_callgraph_time_ms: Optional[float]
 
-    # User Preferences Context (extracted from Level 1 preferences_data)
-    user_preferences_context: Optional[Dict]  # Pre-computed model/skill/complexity hints
+    user_preferences_context: Optional[Dict]  # Set by sdlc_init; read by nothing
 
     # Step 0: Prompt Generation
     step1_prompt: Dict  # Prompt context and metadata
