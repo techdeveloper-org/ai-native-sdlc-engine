@@ -130,7 +130,9 @@ def test_runs_of_one_project_chain_across_processes(tmp_path: Path) -> None:
 
     assert first["parent"] is None
     assert other["parent"] is None
-    assert second["parent"] == "SESSION-a", second
+    for key, value in {**second["files"], "debug": second["debug"]}.items():
+        print("DIAG", key, value)
+    assert second["parent"] == "SESSION-a"
     assert resumed["parent"] is None
 
 
