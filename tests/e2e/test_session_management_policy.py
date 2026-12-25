@@ -111,7 +111,11 @@ def _graph(tmp_path: Path, project: Path, session_id: str = "") -> dict:
     )
     marked = [line for line in done.stdout.splitlines() if line.startswith("REPORT ")]
     assert marked, done.stderr[-4000:]
-    return json.loads(marked[0].split(" ", 1)[1])
+    report = json.loads(marked[0].split(" ", 1)[1])
+    state_files = {str(p.relative_to(tmp_path)): p.read_text("utf-8") for p in (tmp_path / "home").rglob(".*.json")}
+    report["debug"] = [ln[:300] for ln in done.stderr.splitlines() if "chain" in ln.lower() or "session_load" in ln.lower()]
+    report["files"] = state_files
+    return report
 
 
 def test_runs_of_one_project_chain_across_processes(tmp_path: Path) -> None:
@@ -126,7 +130,7 @@ def test_runs_of_one_project_chain_across_processes(tmp_path: Path) -> None:
 
     assert first["parent"] is None
     assert other["parent"] is None
-    assert second["parent"] == "SESSION-a"
+    assert second["parent"] == "SESSION-a", second
     assert resumed["parent"] is None
 
 
