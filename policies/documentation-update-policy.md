@@ -10,9 +10,9 @@
 
 ## Overview
 
-Step 13 updates project documentation with execution insights, detected technologies, and recommended resources. It writes to both the session folder (detailed docs) and the project CLAUDE.md (execution insight append).
+Step 13 updates project documentation with execution insights and recommended resources. It writes to both the session folder (detailed docs) and the project CLAUDE.md (execution insight append).
 
-**Input:** All step outputs (task type, complexity, skill, agent, modified files, patterns)
+**Input:** All step outputs (task type, complexity, skill, agent, modified files)
 **Output:** Updated documentation files
 **Standards Hook:** `apply_integration_step13` - Documentation requirements from standards
 
@@ -32,15 +32,11 @@ Step 13 updates project documentation with execution insights, detected technolo
 
 Written to the session folder (`session_dir/execution-docs.md`). Contains:
 
-1. **Detected Technologies**
-   - Source: `patterns_detected` from Level 1
-   - Format: Comma-separated list
-
-2. **Execution Summary**
+1. **Execution Summary**
    - Task type from Step 0
    - Complexity score from Step 0
 
-3. **Recommended Resources**
+2. **Recommended Resources**
    - Selected skill from Step 5
    - Selected agent from Step 5
 

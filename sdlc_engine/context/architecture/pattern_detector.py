@@ -1,17 +1,19 @@
 # -*- coding: utf-8 -*-
 """
-pattern_detector.py - Level 1 Sync System: Technology Pattern Detector
+pattern_detector.py - Level 1: technology name detector (report only)
 
-Detects technology patterns from project files (package.json, pom.xml,
-requirements.txt, etc.) and returns a list of detected tech-stack patterns.
+Returns the technology names found in one project's files (marker files and
+folders, file extensions, and whole words in dependency manifests). The Level 1
+context loader records them for the current project; no step or prompt reads
+them. Other projects are read only by the manual --all-projects option.
 
-Policy Reference: policies/01-sync-system/pattern-detection/cross-project-patterns-policy.md
+Policy Reference: policies/cross-project-patterns-policy.md
 
 Usage:
     python pattern_detector.py                      # Detect patterns in current dir
     python pattern_detector.py <project_root>       # Detect patterns in given dir
     python pattern_detector.py --json               # Output as JSON
-    python pattern_detector.py --all-projects       # Scan all projects
+    python pattern_detector.py <folder> --all-projects  # Names per subfolder
 
 Import usage:
     from pattern_detector import detect_patterns
@@ -22,6 +24,7 @@ Import usage:
 import argparse
 import json
 import logging
+import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
@@ -32,7 +35,8 @@ logger = logging.getLogger(__name__)
 # PATTERN DEFINITIONS
 # Each entry: (pattern_name, category, marker_files, keyword_hints)
 # marker_files: presence of any of these files confirms the pattern
-# keyword_hints: strings searched inside marker files to confirm
+# dir_markers: presence of any of these folders confirms the pattern
+# keyword_hints: whole words searched inside the search_in files
 # ============================================================================
 
 PATTERN_RULES: List[Dict[str, Any]] = [
@@ -113,7 +117,7 @@ PATTERN_RULES: List[Dict[str, Any]] = [
         "name": "flask",
         "category": "framework",
         "marker_files": [],
-        "keyword_hints": ["flask", "Flask"],
+        "keyword_hints": ["flask"],
         "search_in": ["requirements.txt", "requirements-dev.txt", "Pipfile", "pyproject.toml"],
         "file_extensions": [],
     },
@@ -121,7 +125,7 @@ PATTERN_RULES: List[Dict[str, Any]] = [
         "name": "django",
         "category": "framework",
         "marker_files": ["manage.py"],
-        "keyword_hints": ["django", "Django"],
+        "keyword_hints": ["django", "djangorestframework"],
         "search_in": ["requirements.txt", "requirements-dev.txt", "Pipfile", "pyproject.toml"],
         "file_extensions": [],
     },
@@ -129,7 +133,7 @@ PATTERN_RULES: List[Dict[str, Any]] = [
         "name": "fastapi",
         "category": "framework",
         "marker_files": [],
-        "keyword_hints": ["fastapi", "FastAPI"],
+        "keyword_hints": ["fastapi"],
         "search_in": ["requirements.txt", "requirements-dev.txt", "Pipfile", "pyproject.toml"],
         "file_extensions": [],
     },
@@ -137,7 +141,7 @@ PATTERN_RULES: List[Dict[str, Any]] = [
         "name": "sqlalchemy",
         "category": "library",
         "marker_files": [],
-        "keyword_hints": ["sqlalchemy", "SQLAlchemy"],
+        "keyword_hints": ["sqlalchemy"],
         "search_in": ["requirements.txt", "requirements-dev.txt", "Pipfile", "pyproject.toml"],
         "file_extensions": [],
     },
@@ -283,7 +287,7 @@ PATTERN_RULES: List[Dict[str, Any]] = [
         "name": "redis",
         "category": "database",
         "marker_files": [],
-        "keyword_hints": ["redis", "aioredis", "ioredis", "spring-data-redis"],
+        "keyword_hints": ["redis", "aioredis", "ioredis", "rediscluster", "redisson", "spring-data-redis"],
         "search_in": [
             "requirements.txt",
             "requirements-dev.txt",
@@ -299,7 +303,7 @@ PATTERN_RULES: List[Dict[str, Any]] = [
         "name": "sqlite",
         "category": "database",
         "marker_files": [],
-        "keyword_hints": ["sqlite3", "aiosqlite", "better-sqlite3", "sqlite-jdbc"],
+        "keyword_hints": ["sqlite3", "pysqlite3", "aiosqlite", "better-sqlite3", "sqlite-jdbc"],
         "search_in": [
             "requirements.txt",
             "requirements-dev.txt",
@@ -322,6 +326,7 @@ PATTERN_RULES: List[Dict[str, Any]] = [
             "flask-jwt",
             "jjwt",
             "io.jsonwebtoken",
+            "simplejwt",
         ],
         "search_in": [
             "requirements.txt",
@@ -337,7 +342,17 @@ PATTERN_RULES: List[Dict[str, Any]] = [
         "name": "oauth",
         "category": "authentication",
         "marker_files": [],
-        "keyword_hints": ["oauth", "OAuth", "authlib", "passport-oauth"],
+        "keyword_hints": [
+            "oauth",
+            "oauth2",
+            "oauth20",
+            "oauth2client",
+            "oauth2orize",
+            "oauthlib",
+            "authlib",
+            "passport-oauth",
+            "passport-oauth2",
+        ],
         "search_in": [
             "requirements.txt",
             "requirements-dev.txt",
@@ -358,10 +373,10 @@ PATTERN_RULES: List[Dict[str, Any]] = [
     {
         "name": "kubernetes",
         "category": "devops",
-        "marker_files": ["k8s", "kubernetes"],
-        "keyword_hints": ["apiVersion:", "kind: Deployment", "kind: Service"],
-        "search_in": [],
-        "file_extensions": [".yaml", ".yml"],
+        "marker_files": [],
+        "keyword_hints": [],
+        "dir_markers": ["k8s", "kubernetes"],
+        "yaml_manifest": True,
     },
     {
         "name": "github-actions",
@@ -388,9 +403,9 @@ PATTERN_RULES: List[Dict[str, Any]] = [
 def detect_patterns(project_root: Optional[Path] = None) -> List[str]:
     """Detect technology patterns from project files in project_root.
 
-    Inspects marker files, file extensions, and keyword hints to determine
-    which technologies are present. Returns a deduplicated, sorted list of
-    pattern names.
+    Inspects marker files and folders, file extensions, Kubernetes manifests
+    and whole words in dependency manifests. Returns a deduplicated, sorted
+    list of pattern names. A word in a manifest comment or description counts.
 
     Args:
         project_root: Root directory of the project to analyse.
@@ -452,13 +467,17 @@ def detect_patterns(project_root: Optional[Path] = None) -> List[str]:
         if name in detected:
             continue
 
+        if rule.get("yaml_manifest") and _has_kubernetes_manifest(project_root):
+            detected.add(name)
+            continue
+
         # 4. Keyword hints in search_in files
         hints = rule.get("keyword_hints", [])
         if hints:
             search_in = rule.get("search_in", [])
             for fname in search_in:
                 content = file_cache.get(fname, "")
-                if content and any(hint in content for hint in hints):
+                if content and any(_names_word(content, hint) for hint in hints):
                     detected.add(name)
                     break
 
@@ -482,6 +501,40 @@ def _has_extension(root: Path, ext: str, max_depth: int = 2) -> bool:
                     return True
     except PermissionError:
         pass
+    return False
+
+
+def _names_word(content: str, hint: str) -> bool:
+    """Return True if hint stands in content as a whole word, ignoring case.
+
+    Letters and digits extend a word, so "motor" is not found in "motorsport";
+    hyphens, dots and underscores end it, so "redis" is found in "django-redis".
+    """
+    pattern = r"(?<![A-Za-z0-9])" + re.escape(hint) + r"(?![A-Za-z0-9])"
+    return re.search(pattern, content, re.IGNORECASE) is not None
+
+
+def _has_kubernetes_manifest(root: Path, max_depth: int = 2) -> bool:
+    """Return True if a YAML file within max_depth declares apiVersion and kind.
+
+    Both keys must start a line. Files of 512,000 bytes or more and unreadable
+    entries are skipped.
+    """
+    try:
+        items = list(root.iterdir())
+    except OSError:
+        return False
+    for item in items:
+        try:
+            if item.is_dir():
+                if max_depth > 1 and _has_kubernetes_manifest(item, max_depth - 1):
+                    return True
+            elif item.suffix.lower() in (".yaml", ".yml") and item.stat().st_size < 512_000:
+                text = item.read_text(encoding="utf-8-sig", errors="replace")
+                if re.search(r"^apiVersion:", text, re.MULTILINE) and re.search(r"^kind:", text, re.MULTILINE):
+                    return True
+        except OSError as exc:
+            logger.debug("manifest check skipped for %s: %s", item.name, exc)
     return False
 
 

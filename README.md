@@ -3,7 +3,7 @@
 > **The Universal, Model-Agnostic Zero-Debt SDLC Automation Framework**
 > *Automate the entire software engineering lifecycle — from task planning to merged PR — with continuous technical debt auto-remediation across any AI model, IDE, terminal, or CI/CD pipeline.*
 
-**Version:** 2.7.13 | **Last Updated:** 2026-12-25
+**Version:** 2.7.14 | **Last Updated:** 2026-12-26
 
 [![Version](https://img.shields.io/badge/Version-2.1.1-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-green)](https://python.org)
@@ -216,11 +216,11 @@ The following sections explain the exact chronological execution order across ea
 |:---:|:---|:---:|:---|:---|
 | **10** | [`policies/callgraph-analysis-policy.md`](policies/callgraph-analysis-policy.md) | Report only | Maps callers for Python (AST) and, approximately, Java, TS and Kotlin; unread files are listed. Nothing is blocked. | Call-graph impact matrix |
 | **11** | [`policies/code-graph-analysis-policy.md`](policies/code-graph-analysis-policy.md) | Report only | A size, density and fan-out based complexity score; no cycle detection, no coupling report, nothing blocked. | Complexity score [1-25] |
-| **12** | [`policies/cross-project-patterns-policy.md`](policies/cross-project-patterns-policy.md) | Transformative | Scans sibling repositories for approved organizational patterns (JWT auth, error wrappers, DTO patterns). | Proven pattern snippets |
+| **12** | [`policies/cross-project-patterns-policy.md`](policies/cross-project-patterns-policy.md) | Report only | Report only: it detects technology names from the current project's files, and nothing uses them. Sibling repositories are not scanned. | `patterns_detected` |
 | **13** | [`policies/architecture-script-mapping-policy.md`](policies/architecture-script-mapping-policy.md) | Transformative | Maps architectural intent deterministically to vetted automation scripts (Flyway, Liquibase, OpenAPI gen). | Resolved executable scripts |
 | **14** | [`policies/intelligent-decision-engine-policy.md`](policies/intelligent-decision-engine-policy.md) | Decision Router | Evaluates task risk and complexity [1–25] to select fast-path vs full 10-stage governance pipeline. | Pipeline execution route |
 
-* **Gate Exit Criterion**: Blast radius quantified, complexity scored, and pattern alignment established.
+* **Gate Exit Criterion**: Blast radius quantified and complexity scored. Policy 12 adds no gate.
 
 #### Stage 3: Task Planning, Model Routing & Prompt Assembly (Level 2 Step 1, Steps 15–20)
 * **Chronological Position**: **Step 4 (T = 3)**. Formal planning, model assignment, and prompt generation.
@@ -487,7 +487,7 @@ The engine operates under **47 autonomous governance policies** housed in [`poli
 | [`policies/callgraph-analysis-policy.md`](policies/callgraph-analysis-policy.md) | Reports callers before code is changed and removed or changed methods after the merge; Python by AST, Java, TS and Kotlin approximately. Report only. | A task naming `user_service.py` puts the callers of its methods in the implementation prompt. Nothing is flagged for regression testing automatically. |
 | [`policies/code-graph-analysis-policy.md`](policies/code-graph-analysis-policy.md) | Report only: a size, density and fan-out based complexity score; no cycle detection, no coupling report, nothing blocked. | A project with many files that import many names gets a higher score; a circular import is not reported. |
 | [`policies/architecture-script-mapping-policy.md`](policies/architecture-script-mapping-policy.md) | Maps high-level architecture decisions deterministically to runnable scripts. | Ensures that when a task requires a database schema migration, the engine invokes `flyway_migrate.py` rather than improvising manual SQL executions. |
-| [`policies/cross-project-patterns-policy.md`](policies/cross-project-patterns-policy.md) | Scans proven architectural patterns across sibling repositories. | Automatically applies the organization's approved JWT + Refresh Token rotation pattern rather than inventing a custom, untested token approach. |
+| [`policies/cross-project-patterns-policy.md`](policies/cross-project-patterns-policy.md) | Report only: it detects technology names from the current project's files, and nothing uses them. Sibling repositories are not scanned. | A project whose `requirements.txt` lists `PyJWT` gets `jwt` in `patterns_detected`; no code or pattern is applied. |
 | [`policies/intelligent-decision-engine-policy.md`](policies/intelligent-decision-engine-policy.md) | Automated decision tree traversal for technology and framework choices. | Given an incoming task for a REST API, evaluates language, throughput, and existing repo stack to select Spring Boot vs FastAPI. |
 
 ### 3. Planning, Task Breakdown & Model Routing (7 Policies)

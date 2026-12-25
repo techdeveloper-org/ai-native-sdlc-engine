@@ -75,6 +75,12 @@ architect rulings on 2026-08-02 and are labelled as rulings, not as findings (se
 
 Sorted alphabetically by policy filename, case-insensitive.
 
+> **Note on row 11 (2026-12-26):** its ENFORCED status came from call reachability, which does
+> not show that the policy is enforced. The policy then described a system that did not exist.
+> Level 1 only records technology names for the current project and nothing reads them;
+> `scan_all_projects` is reachable from the manual command line only. See
+> `policies/cross-project-patterns-policy.md`.
+
 | # | Policy file | Status | Evidence | Post-plugin plan | Basis | Verification |
 |---|---|---|---|---|---|---|
 | 1 | `anti-hallucination-enforcement.md` | CONTRADICTED | `langgraph_engine/sdlc_pipeline/architecture/00-prompt-generation/anti_hallucination_enforcement.py:38-133`; zero importers repo-wide | delete | OWNER RULING 2026-08-02, not an evidence finding: implementing a prompt-quality gate is scope creep for v2.0.0's core execution scope. Recorded as a SCOPE decision, not a defect in the policy -- the module is sound and simply unwired. NOTE: the vocabulary has no `defer`, so `delete` is the nearest member; if v2.1 wants this gate the policy must be recovered from git history, which is available since `docs/policies/` is versioned | MEASURED |
