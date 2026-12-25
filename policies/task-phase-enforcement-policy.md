@@ -33,6 +33,11 @@ step or a merge because of this policy.
 
 ## The complexity scale
 
+The `mcp-post-tool-tracker` warning only has input when the server reads the
+engine's trace folder, `memory/logs/sessions/<session>/flow-trace.json` under
+`SDLC_HOME`, `CLAUDE_HOME`, `~/.sdlc` or `~/.claude`. A version that reads only
+its own data folder stays silent.
+
 The warning above reads `final_decision.complexity` from the engine's
 `flow-trace.json`, which is the Step 1 value on a **1-10** scale. It is not
 `combined_complexity_score`, which is on a 1-25 scale.
