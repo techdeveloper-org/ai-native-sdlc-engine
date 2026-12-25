@@ -108,7 +108,6 @@ from .subgraph import (
     orchestration_pre_analysis_node,
     route_pre_analysis,
     sdlc_init_node,
-    step0_callgraph_snapshot_node,
     step0_project_context_node,
     step1_task_analysis_node,
     step2_github_issue_node,
@@ -456,7 +455,7 @@ def _save_pipeline_execution_log(state: FlowState, final_status: str) -> None:
         log_lines.append("|------|------|--------|----------|---------|")
 
         step_info = [
-            (0, "Pre-Analysis & CallGraph Scan", "step0_callgraph_available", "call_graph_metrics"),
+            (0, "Pre-Analysis & CallGraph Scan", "step0_files_read", "call_graph_metrics"),
             (1, "Task Orchestration & Planning", "step1_task_type", "step1_complexity"),
             (2, "Issue Tracking", "step2_status", "step2_issue_url"),
             (3, "Branch & Workspace Setup", "step3_status", "step3_branch_name"),
@@ -688,14 +687,10 @@ def create_flow_graph(hook_mode: bool = False):
     # Step 0.0: Pre-flight - Project Context (README, CHANGELOG, etc.)
     graph.add_node("sdlc_step0_project_context", step0_project_context_node)
 
-    # Step 0.1: Pre-flight - Initial CallGraph Snapshot (baseline for Step 11 diff)
-    graph.add_node("sdlc_step0_callgraph_snapshot", step0_callgraph_snapshot_node)
-    graph.add_edge("sdlc_step0_project_context", "sdlc_step0_callgraph_snapshot")
-
     # Step 0: Task Analysis + Orchestration (2 claude CLI subprocess calls).
     # Populates all migration fields for steps 8-14 (previously written by 1/3/4/5/6/7).
     graph.add_node("sdlc_step1_task_orchestration", _rv_step1_node)
-    graph.add_edge("sdlc_step0_callgraph_snapshot", "sdlc_step1_task_orchestration")
+    graph.add_edge("sdlc_step0_project_context", "sdlc_step1_task_orchestration")
 
     # Direct edge: Step 0 -> Step 8 (Step 2 removed in v1.14.0)
     graph.add_edge("sdlc_step1_task_orchestration", "sdlc_step2_issue_tracking")

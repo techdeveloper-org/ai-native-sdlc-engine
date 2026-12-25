@@ -20,6 +20,7 @@ Python 3.8+ compatible. ASCII-only (cp1252-safe).
 """
 
 import os
+import re
 from pathlib import Path
 
 from sdlc_engine.shared.logging.logger_factory import get_logger
@@ -275,6 +276,193 @@ def _fallback(call_graph_available=False, extra=None):
 # ---------------------------------------------------------------------------
 
 
+_MAX_SKIPPED_LISTED = 50
+_MAX_CALLERS_NAMED = 5
+
+
+def _coverage(graph):
+    """Report the source files the graph does not cover.
+
+    Args:
+        graph: Built CallGraph.
+
+    Returns:
+        dict: skipped_files (first entries) and skipped_files_count.
+    """
+    skipped = getattr(graph, "skipped_files", [])
+    return {"skipped_files": skipped[:_MAX_SKIPPED_LISTED], "skipped_files_count": len(skipped)}
+
+
+def _direct_callers(edges):
+    """Map each callee to the callers bound to it with high confidence.
+
+    Args:
+        edges: Call graph edge dicts.
+
+    Returns:
+        dict: callee FQN -> set of caller FQNs.
+    """
+    callers = {}
+    for edge in edges:
+        if edge.get("type") != "inheritance" and _is_high_confidence(edge) and edge["from"] != edge["to"]:
+            callers.setdefault(edge["to"], set()).add(edge["from"])
+    return callers
+
+
+def describe_callers(snapshot, project_root, target_files, limit=15):
+    """Describe who calls the methods defined in the target files.
+
+    Args:
+        snapshot: Dict from snapshot_call_graph().
+        project_root: Path to the project root.
+        target_files: Files about to be changed.
+        limit: Most methods to list.
+
+    Returns:
+        str: Text for the implementation prompt, or "" when no caller is known.
+    """
+    file_set = _normalize_file_set(project_root, target_files)
+    callers = _direct_callers((snapshot or {}).get("edges", []))
+    called = [(fqn, sorted(names)) for fqn, names in callers.items() if _rel_file(fqn) in file_set]
+    if not called:
+        return ""
+    lines = ["CALLERS OF METHODS IN THE TARGET FILES (from the call graph; keep them working):"]
+    for fqn, names in sorted(called, key=lambda item: (-len(item[1]), item[0]))[:limit]:
+        more = len(names) - _MAX_CALLERS_NAMED
+        suffix = " (+%d more)" % more if more > 0 else ""
+        lines.append("- %s <- %s%s" % (fqn, ", ".join(names[:_MAX_CALLERS_NAMED]), suffix))
+    return "\n".join(lines)
+
+
+def _callee_name(target):
+    """Return the plain method name of a bound or unbound call target."""
+    return target.rsplit("::", 1)[-1].rsplit(".", 1)[-1]
+
+
+def _unbound_index(pre_methods):
+    """Index snapshot methods by name, for calls the graph left unbound.
+
+    Names shared with a builtin or a str/list/dict/set method are left out: a
+    call such as items.append(x) says nothing about a project method.
+
+    Args:
+        pre_methods: FQN -> method node from the snapshot.
+
+    Returns:
+        dict: name -> list of FQNs.
+    """
+    from .parsers.graph_model import BUILTIN_CALLEE_NAMES
+
+    index = {}
+    for fqn in pre_methods:
+        name = _callee_name(fqn)
+        if name not in BUILTIN_CALLEE_NAMES:
+            index.setdefault(name, []).append(fqn)
+    return index
+
+
+_REGEX_PARSED_SUFFIXES = (".java", ".ts", ".tsx", ".kt")
+
+
+def _still_mentioned(project_root, fqn):
+    """Tell whether a regex-parsed file still names a method its parser lost.
+
+    The Java, TypeScript and Kotlin parsers stop recognising some definitions
+    after ordinary edits (a generic return type with a comma, an annotated or
+    callback parameter), so a method missing from the graph may still exist.
+    Comments, strings and names reached through a dot (x.name) do not count;
+    a Kotlin extension definition (fun Type.name) does.
+
+    Args:
+        project_root: Path to the project root.
+        fqn: Method FQN from the snapshot.
+
+    Returns:
+        bool: True for a Java, TypeScript or Kotlin file that still has the name.
+    """
+    rel_path = _rel_file(fqn)
+    suffix = os.path.splitext(rel_path)[1].lower()
+    if suffix not in _REGEX_PARSED_SUFFIXES:
+        return False
+    try:
+        source = (Path(project_root) / rel_path).read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return False
+
+    from .parsers.call_graph_builder_legacy import _mask_comments_and_strings
+
+    name = re.escape(_callee_name(fqn))
+    pattern = r"(?<![\w$.])%s(?![\w$])|\bfun\s[^({=\n]*\.\s*%s(?![\w$])" % (name, name)
+    return bool(re.search(pattern, _mask_comments_and_strings(source, suffix in (".ts", ".tsx"))))
+
+
+def _removed_methods(project_root, graph, pre_methods, pre_edges):
+    """Find snapshot methods that are gone although something called them.
+
+    A renamed method is reported as removed under its old name. A call bound to
+    the method gives a CRITICAL entry. A call left unbound because several
+    definitions share the name gives a POSSIBLE entry for each removed one.
+    A Java, TypeScript or Kotlin method whose file still mentions its name is
+    UNRECOGNISED instead, because the parser may only have lost the definition.
+    Callers removed together with the method do not count, a call outside every
+    function counts only while its file still makes a call of that name there,
+    and methods in files the current graph could not read are not reported.
+
+    Args:
+        project_root: Path to the project root.
+        graph: Current CallGraph.
+        pre_methods: FQN -> method node from the snapshot.
+        pre_edges: Edge dicts from the snapshot.
+
+    Returns:
+        list: Entries with method, severity, reason, callers and caller_names,
+        CRITICAL first.
+    """
+    unread = {s["file"] for s in getattr(graph, "skipped_files", [])}
+    module_calls = {
+        (e.get("file"), _callee_name(e["to"])) for e in graph.get_edges() if e["from"] == "unknown"
+    }
+    unbound = _unbound_index(pre_methods)
+    bound, possible = {}, {}
+    for edge in pre_edges:
+        source, target = edge["from"], edge["to"]
+        if edge.get("type") == "inheritance" or source == target:
+            continue
+        if source == "unknown":
+            if (edge.get("file"), _callee_name(target)) not in module_calls:
+                continue
+        elif source in pre_methods and source not in graph.methods:
+            continue
+        if target in pre_methods:
+            bound.setdefault(target, set()).add(source)
+        elif "::" not in target:
+            for fqn in unbound.get(_callee_name(target), ()):
+                if "." in target or not pre_methods[fqn].get("parent_class"):
+                    possible.setdefault(fqn, set()).add(source)
+    removed = []
+    for fqn in sorted(pre_methods):
+        if fqn in graph.methods or _rel_file(fqn) in unread:
+            continue
+        names = sorted(bound.get(fqn) or possible.get(fqn) or ())
+        if names:
+            severity = "CRITICAL" if fqn in bound else "POSSIBLE"
+            reason = "removed_or_renamed"
+            if _still_mentioned(project_root, fqn):
+                severity, reason = "UNRECOGNISED", "definition_not_recognised"
+            removed.append(
+                {
+                    "method": fqn,
+                    "severity": severity,
+                    "reason": reason,
+                    "callers": len(names),
+                    "caller_names": names[:_MAX_CALLERS_NAMED],
+                }
+            )
+    order = ("CRITICAL", "POSSIBLE", "UNRECOGNISED")
+    removed.sort(key=lambda entry: order.index(entry["severity"]))
+    return removed
+
+
 def analyze_impact_before_change(
     project_root,
     target_files=None,
@@ -368,6 +556,7 @@ def analyze_impact_before_change(
         impact_map = graph.compute_impact_map()
         impact_map_high_confidence = graph.compute_impact_map(high_confidence_only=True)
 
+        direct_callers = _direct_callers(graph.get_edges())
         affected_methods = []
         safe_change_zones = []
         danger_zones = []
@@ -376,12 +565,14 @@ def analyze_impact_before_change(
             n = len(impact_map.get(fqn, set()))
             n_high_confidence = len(impact_map_high_confidence.get(fqn, set()))
             risk = _classify_risk(n, n_high_confidence)
+            top_callers = sorted(direct_callers.get(fqn, set()))[:_MAX_CALLERS_NAMED]
             affected_methods.append(
                 {
                     "fqn": fqn,
                     "callers_count": n,
                     "callers_count_high_confidence": n_high_confidence,
                     "risk": risk,
+                    "top_callers": top_callers,
                 }
             )
             if n == 0:
@@ -392,6 +583,7 @@ def analyze_impact_before_change(
                         "fqn": fqn,
                         "callers_count": n,
                         "callers_count_high_confidence": n_high_confidence,
+                        "top_callers": top_callers,
                     }
                 )
 
@@ -432,8 +624,12 @@ def analyze_impact_before_change(
                 n_safe,
                 n_danger,
             )
+        coverage = _coverage(graph)
+        if coverage["skipped_files_count"]:
+            summary += " %d source file(s) not analyzed." % coverage["skipped_files_count"]
 
         return {
+            **coverage,
             "target_files": norm_targets,
             "affected_methods": affected_methods,
             "affected_test_files": test_files,
@@ -600,6 +796,7 @@ def get_implementation_context(
         }
 
         return {
+            **_coverage(graph),
             "call_paths_through_targets": paths_through,
             "entry_points_affected": entry_points_affected,
             "cross_file_dependencies": cross_file_dependencies,
@@ -797,6 +994,9 @@ def review_change_impact(
                     )
 
         breaking_changes.sort(key=lambda x: -x["callers"])
+        removed_methods = _removed_methods(
+            project_root, graph, pre_methods, (pre_change_snapshot or {}).get("edges", []) if pre_methods else []
+        )
 
         # ---- Cyclomatic change ----------------------------------------------
         after_avg = _avg_cyclomatic_for_files(graph, file_set) if file_set else _avg_cyclomatic(graph)
@@ -818,7 +1018,7 @@ def review_change_impact(
 
         if n_breaking > 0 or (n_removed > 5 and n_orphaned > 2):
             risk_assessment = "risky"
-        elif complexity_raised or n_orphaned > 0 or n_removed > 0:
+        elif complexity_raised or n_orphaned > 0 or n_removed > 0 or removed_methods:
             risk_assessment = "caution"
         else:
             risk_assessment = "safe"
@@ -836,8 +1036,15 @@ def review_change_impact(
                 risk_assessment,
             )
         )
+        unrecognised = sum(1 for m in removed_methods if m["severity"] == "UNRECOGNISED")
+        if len(removed_methods) > unrecognised:
+            summary += " %d removed or renamed method(s) had callers." % (len(removed_methods) - unrecognised)
+        if unrecognised:
+            summary += " %d called method(s) are no longer recognised but still named." % unrecognised
 
         return {
+            **_coverage(graph),
+            "removed_methods": removed_methods,
             "new_edges": new_edges,
             "removed_edges": removed_edges,
             "orphaned_methods": orphaned_methods,
@@ -1381,6 +1588,7 @@ def get_orchestration_context(task_description="", project_root=""):
             "skip_phases": skip_phases,
             "complexity_boost": complexity_boost,
             "edge_counts": _edge_counts(graph),
+            **_coverage(graph),
             "call_graph_available": True,
         }
 

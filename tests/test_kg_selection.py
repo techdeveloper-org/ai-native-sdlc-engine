@@ -1008,7 +1008,7 @@ class TestCoveragePrecondition:
         monkeypatch.delenv(ENV_MAX_FILES, raising=False)
         monkeypatch.delenv(ENV_MAX_PATHS, raising=False)
 
-        from sdlc_engine.nodes.call_graph_analyzer import analyze_impact_before_change
+        from sdlc_engine.analysis.call_graph_analyzer import analyze_impact_before_change
 
         analysis = analyze_impact_before_change(
             str(PROJECT_ROOT), target_files=["langgraph_engine/selection/selector.py"]

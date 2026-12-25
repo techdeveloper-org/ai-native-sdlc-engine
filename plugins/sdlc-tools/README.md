@@ -24,7 +24,7 @@ tools are then missing from the session. Run this once in a terminal to fill the
 cache, then restart Claude Code:
 
 ```
-uvx --from git+https://github.com/techdeveloper-org/ai-native-sdlc-engine@v2.7.11 python -c pass
+uvx --from git+https://github.com/techdeveloper-org/ai-native-sdlc-engine@v2.7.12 python -c pass
 ```
 
 If the server still times out, raise the limit for the session, in milliseconds:

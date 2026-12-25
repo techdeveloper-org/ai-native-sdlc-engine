@@ -17,6 +17,7 @@ CHANGE LOG (v1.14.0):
 """
 
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict
 
@@ -94,11 +95,13 @@ def step1_task_analysis_node(state: FlowState) -> Dict[str, Any]:
     call_graph_risk_level = "LOW"
     call_graph_danger_zones = []
     call_graph_affected_methods = []
+    target_files = state.get("step1_target_files") or _files_named_in_task(
+        state.get("user_message", ""), state.get("project_root", ".")
+    )
     try:
         from sdlc_engine.analysis.call_graph_analyzer import analyze_impact_before_change
 
         project_root = state.get("project_root", ".")
-        target_files = state.get("step1_target_files", [])
         task_desc = state.get("user_message", "")
         cg_result = analyze_impact_before_change(project_root, target_files, task_desc)
         if cg_result.get("call_graph_available"):
@@ -291,6 +294,8 @@ def step1_task_analysis_node(state: FlowState) -> Dict[str, Any]:
     result["step1_call_graph_danger_zones_count"] = len(call_graph_danger_zones)
     result["step1_call_graph_affected_methods_count"] = len(call_graph_affected_methods)
     result["step1_complexity_injected"] = complexity_score
+    if target_files:
+        result["step1_target_files"] = target_files
     result["routing"] = kg_routing_result
     result["standards_selection"] = standards_selection_result
     result["standards_merged_rules"] = standards_selection_result.get("merged_rules", {})
@@ -321,6 +326,40 @@ def step1_task_analysis_node(state: FlowState) -> Dict[str, Any]:
         logger.debug(f"[step0] call-graph complexity boost skipped: {exc}")
 
     return result
+
+
+def _files_named_in_task(task: str, project_root: str) -> list:
+    """Return the project source files the task text names.
+
+    A name with a folder must match that path. A bare file name must be either
+    at the project root or unique in the project.
+
+    Args:
+        task: Task text from the user.
+        project_root: Project directory.
+
+    Returns:
+        list: Relative POSIX paths of existing files, at most 20.
+    """
+    root = Path(project_root or ".")
+    if not root.is_dir():
+        return []
+    root = root.resolve()
+    skipped_dirs = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build"}
+    found = []
+    for token in re.findall(r"[\w./\\-]+\.(?:py|java|tsx|ts|kt)\b", task or ""):
+        name = token.replace("\\", "/")
+        candidate = root / name
+        if not candidate.is_file() and "/" not in name:
+            matches = [p for p in root.rglob(name) if not skipped_dirs & set(p.relative_to(root).parts)]
+            candidate = matches[0] if len(matches) == 1 else candidate
+        try:
+            relative = candidate.resolve().relative_to(root).as_posix()
+        except (ValueError, OSError):
+            continue
+        if candidate.is_file() and relative not in found:
+            found.append(relative)
+    return found[:20]
 
 
 def _map_step1_result_to_state(

@@ -5,8 +5,8 @@ Bridge module that wraps the WORKFLOW.md-compliant sdlc_pipeline.py functions
 with proper orchestrator integration and logging.
 
 Current scheme: Step 0 (Pre-Analysis & CallGraph Scan) does not route through
-_run_step below -- its two sub-phase nodes (step0_project_context_node,
-step0_callgraph_snapshot_node) are plain LangGraph nodes. _run_step handles
+_run_step below -- its node step0_project_context_node is a plain LangGraph
+node. _run_step handles
 Steps 1-8 (Task Orchestration through Final Telemetry & Summary Report).
 
 CHANGE LOG (v1.13.0):
@@ -555,7 +555,6 @@ from sdlc_engine.nodes.issue_and_branch_wrapper import (  # noqa: F401,E402
 from sdlc_engine.nodes.orchestration import orchestration_pre_analysis_node, route_pre_analysis  # noqa: F401,E402
 from sdlc_engine.nodes.pre_nodes import (  # noqa: F401,E402
     sdlc_init_node,
-    step0_callgraph_snapshot_node,
     step0_project_context_node,
 )
 from sdlc_engine.nodes.task_orchestration import step1_task_analysis_node  # noqa: F401,E402

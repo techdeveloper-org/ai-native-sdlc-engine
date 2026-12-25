@@ -143,10 +143,6 @@ class StepKeys:
     STEP0_FILES_READ = "step0_files_read"
     STEP0_PROJECT_CONTEXT_ERROR = "step0_project_context_error"
     STEP0_PROJECT_CONTEXT_TIME_MS = "step0_project_context_time_ms"
-    STEP0_CALLGRAPH_SNAPSHOT = "step0_callgraph_snapshot"
-    STEP0_CALLGRAPH_AVAILABLE = "step0_callgraph_available"
-    STEP0_CALLGRAPH_ERROR = "step0_callgraph_error"
-    STEP0_CALLGRAPH_TIME_MS = "step0_callgraph_time_ms"
 
     # ------------------------------------------------------------------
     # USER PREFERENCES CONTEXT

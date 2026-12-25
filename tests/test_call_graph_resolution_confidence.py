@@ -418,7 +418,7 @@ def repo_analysis():
     from pathlib import Path
 
     from sdlc_engine.parsers.call_graph_builder_legacy import CallGraphBuilder
-    from sdlc_engine.nodes.call_graph_analyzer import (
+    from sdlc_engine.analysis.call_graph_analyzer import (
         analyze_impact_before_change,
         get_orchestration_context,
     )
