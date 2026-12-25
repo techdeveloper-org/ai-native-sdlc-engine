@@ -1,275 +1,113 @@
-# Project Context Reading Policy (Pre-Flight)
+# Context Reading Policy
 
-**VERSION:** 1.0.0
-**CREATED:** 2026-03-06
-**PRIORITY:** 🔴 CRITICAL - Step 3.0.0 (BEFORE Prompt Generation)
-**STATUS:** 🟢 ACTIVE
-
----
-
-## Overview
-
-**Mandatory Pre-Flight Step:**
-Before ANY prompt generation or execution, automatically detect and read project context files to provide Claude with project knowledge before making decisions.
-
-The system reads:
-1. `README.md` - Project overview, architecture, tech stack
-2. `CHANGELOG.md` - Version history and recent changes
-3. `VERSION` - Current project version
-4. `SRS.md` or `SYSTEM_REQUIREMENTS_SPECIFICATION.md` - Core requirements
-5. `CLAUDE.md` - Project-specific instructions
-
-**Key Behavior:**
-- ✅ If context files found → Read and cache for session
-- ✅ If NO files found (new project) → Skip gracefully, proceed with generic context
-- ✅ Cache result in session for reuse across multiple requests
-- ✅ Pass metadata to prompt generation for enrichment
-- ✅ Complete traceability in flow-trace.json
+**VERSION:** 2.0.0
+**UPDATED:** 2026-12-25
+**TYPE:** Guardrail, advice only
+**WHERE:** Level 1, `sdlc_engine/context/context_loader.py`
 
 ---
 
-## Execution Order
+## What this policy is
 
-```
-User Input ("please implement X")
-         ↓
-    3-Level Flow starts
-         ↓
-Level -1: Auto-Fix Enforcement
-Level 1: Sync System
-Level 2: Standards System
-         ↓
-🔴 STEP 3.0.0: CONTEXT READING (THIS POLICY - PRE-FLIGHT)
-         ↓
-      Scan Project Root
-         ↓
-    Files Found?
-      /        \
-    YES        NO
-     ↓          ↓
-  Read All   Skip
-  Files    (New Project)
-     ↓          ↓
-  Cache      Continue
-     ↓          ↓
-    Pass to Prompt Gen ←────┘
-     ↓
-Step 3.0: Structured Prompt Generation (enriched with context)
-     ↓
-Step 3.1: Task Breakdown
-Step 3.2-3.12: Rest of pipeline
-     ↓
-Done!
-```
+Read the project's requirements, README and project instructions before changing
+its code. This is advice. Nothing checks that it was done and nothing blocks a
+write.
+
+The pipeline reads and caches those files, and then drops them. It does **not**
+put their content into the orchestration prompt or into a Claude Code session.
+Whoever does the work must open the files.
 
 ---
 
-## Detection Logic
+## Which files are read
 
-**File Search Order (Priority):**
+Level 1 looks in the project root only. It does not search parent folders or
+subfolders.
 
-1. **README.md** (High Priority)
-   - Extract: First 500 lines
-   - Contains: Project overview, tech stack, features, architecture
-   - Purpose: Provide comprehensive project context
+| Content | File taken | When there are several matches | Kept |
+|---------|------------|--------------------------------|------|
+| Requirements | `SRS.md`, else another `SRS.*` | `SRS.md` wins; without it the first by name | first 5,000 characters |
+| Overview | `README.md`, else another `README.*` | `README.md` wins; without it the first by name | first 5,000 characters |
+| Project instructions | `CLAUDE.md` | - | first 5,000 characters |
 
-2. **CHANGELOG.md** (Medium Priority)
-   - Extract: Last 1000 lines (most recent changes)
-   - Contains: Version history, recent updates, bug fixes
-   - Purpose: Show current development focus
+The preferred name is looked for in its exact spelling first, then in any case.
+A fallback file is read as text whatever its format, so a project with only
+`SRS.docx` gets unreadable content.
 
-3. **VERSION** (High Priority)
-   - Extract: Entire file (usually 1 line)
-   - Contains: Current version number
-   - Purpose: Identify project maturity/release status
+`CHANGELOG.md`, `VERSION`, `AGENTS.md` and `SYSTEM_REQUIREMENTS_SPECIFICATION.md`
+are not read by Level 1.
 
-4. **SRS.md / SYSTEM_REQUIREMENTS_SPECIFICATION.md** (Medium Priority)
-   - Extract: First 1000 lines
-   - Contains: Core requirements, goals, constraints
-   - Purpose: Understand project scope and requirements
+### A second reader in Step 0
 
-5. **CLAUDE.md** (Optional)
-   - Extract: Relevant sections only
-   - Contains: Project-specific instructions for Claude
-   - Purpose: Custom behavioral guidelines
+`step0_project_context_node` (`sdlc_engine/nodes/pre_nodes.py`) separately reads
+`README.md`, `CHANGELOG.md`, `VERSION`, `pyproject.toml` and `package.json`,
+the first 5,120 characters of each, without a cache. Nothing uses its result
+either. The two readers have not been merged.
 
 ---
 
-## Output Format
+## Decoding, size and time limits
 
-**Session Cache File:**
-`~/.claude/memory/logs/sessions/{SESSION_ID}/context-cache.json`
-
-```json
-{
-  "version": "1.0.0",
-  "context_read_at": "2026-03-06T10:00:00.123456",
-  "project_detected": true,
-  "project_name": "ai-native-sdlc-engine",
-  "version": "4.4.4",
-  "files_found": {
-    "readme": {
-      "exists": true,
-      "size_bytes": 15234,
-      "excerpt_lines": 500,
-      "excerpt": "# AI-Native SDLC Engine v4.4.4\n..."
-    },
-    "changelog": {
-      "exists": true,
-      "size_bytes": 34567,
-      "excerpt_lines": 1000,
-      "excerpt": "## [4.4.4] - 2026-02-25\n..."
-    },
-    "version": {
-      "exists": true,
-      "content": "4.4.4"
-    },
-    "srs": {
-      "exists": true,
-      "excerpt_lines": 1000,
-      "excerpt": "# System Requirements Specification\n..."
-    },
-    "claude_md": {
-      "exists": false
-    }
-  },
-  "metadata": {
-    "tech_stack": ["Python", "Flask", "SQLite"],
-    "project_type": "Flask Monitoring Dashboard",
-    "is_new_project": false
-  },
-  "passed_to_prompt_generation": {
-    "project_name": "ai-native-sdlc-engine",
-    "project_overview": "Real-time monitoring dashboard...",
-    "current_version": "4.4.4",
-    "recent_context": "Latest changes include..."
-  }
-}
-```
+- A file is decoded as UTF-8. If it is not valid UTF-8, the whole file is decoded
+  as cp1252, and a byte cp1252 does not define becomes a replacement character.
+- Of a file of 1,000,000 bytes or more only the head is read.
+- Reading one file is abandoned after 30 seconds. After 120 seconds in total no
+  further file is started.
+- A file that cannot be read is skipped with a warning on stderr; the others are
+  still loaded and the run goes on.
 
 ---
 
-## Error Handling
+## Deduplication
 
-### Scenario 1: New Project (No Files Found)
-```
-Input:  Project root with NO README/CHANGELOG/VERSION
-Action: SKIP gracefully
-Output: "SKIPPED - New project detected, no context files found"
-Result: Continue with generic context (no enrichment)
-```
+When at least two files were loaded, a line that an earlier file already has
+(order: SRS, README, CLAUDE.md; case and outer spaces ignored) is removed from
+the later one. This is done only if it saves at least 20% of the text.
 
-### Scenario 2: File Read Error
-```
-Input:  README.md exists but cannot be read (permission denied)
-Action: Log warning, continue with available files
-Output: "PARTIAL - Skipped README (permission denied), continued with others"
-Result: Proceed with available context
-```
-
-### Scenario 3: Large Files
-```
-Input:  CHANGELOG.md is 50MB (too large to read entirely)
-Action: Read LAST N lines only (default: 1000 lines)
-Output: "TRUNCATED - Read last 1000 lines of CHANGELOG.md"
-Result: Recent context preserved, older context skipped
-```
-
-### Scenario 4: Encoding Issues (Windows)
-```
-Input:  File with mixed UTF-8/cp1252 encoding
-Action: Try UTF-8 decode, fallback to cp1252 with errors='replace'
-Output: "DECODED - Used fallback encoding for file"
-Result: File readable (may have replacement chars, but readable)
-```
-
-### Scenario 5: Path Issues
-```
-Input:  hook_cwd points to subdirectory (not project root)
-Action: Check both cwd AND walk up one level to find README
-Output: "FOUND - Located context files in parent directory"
-Result: Context successfully read from project root
-```
+Never removed: fenced code blocks, indented code, headings, table rows, lines
+shorter than 16 characters and repeats inside one file.
 
 ---
 
-## Integration Points
+## Cache
 
-### 1. Called by: 3-level-flow.py (Main Hook)
-- Executes BEFORE prompt-generator.py
-- Receives hook_cwd (current working directory)
-- Returns cached context dict
-- Logs complete pipeline entry in flow-trace.json
-
-### 2. Used by: prompt-generator.py (Step 3.0)
-- Receives cached context as parameter
-- Enriches structured prompt with:
-  - Project name (from README first line)
-  - Project overview (from README excerpt)
-  - Current version (from VERSION file)
-  - Recent changes (from CHANGELOG excerpt)
-  - Tech stack (extracted from README)
-- Allows Claude to make better informed decisions
-
-### 3. Logged in: flow-trace.json
-- Pipeline entry with complete traceability
-- Input: hook_cwd
-- Output: cached context, files found
-- Decision: what was passed to next step
-- Duration: timing metrics
-
-### 4. Cached in: Session Summary
-- Location: `~/.claude/memory/logs/sessions/{SESSION_ID}/context-cache.json`
-- Reused across multiple requests in same session
-- Persisted for session chaining (continuation)
-- Expires with session (fresh read on new session)
+The result is cached per project in `cache/<sha256 of the project path>.json`
+under the engine's logs root, for 24 hours. A change of size or modification time
+of one of the three chosen files drops the entry. A change to any other file does
+not.
 
 ---
 
-## Success Criteria
+## What you can see
 
-- [x] Detects all 5 context file types correctly
-- [x] Reads files without blocking/hanging
-- [x] Handles missing files gracefully (skip, don't error)
-- [x] Handles corrupted/unreadable files (log warning, continue)
-- [x] Extracts key metadata (version, project name, tech stack)
-- [x] Caches context in session JSON file
-- [x] Passes structured dict to prompt generation
-- [x] Complete traceability in flow-trace.json with all decisions
-- [x] Works on new projects (skips cleanly without errors)
-- [x] Windows-safe encoding handling (UTF-8 + cp1252 fallback)
-- [x] Performance: reads complete in <1 second
-- [x] Backward compatible (no breaking changes to existing steps)
+- stderr lists each loaded file. When none is found it says
+  `NOTICE: no context files loaded (SRS, README, CLAUDE.md)`.
+- In `flow-trace.json`, the `LEVEL_1_CONTEXT` entry has `files_loaded`, for
+  example `["SRS", "README", "CLAUDE.md"]`, or `[]`.
+- A project with none of the files is not an error. Level 1 still reports OK.
 
 ---
 
-## Benefits
+## What is not written
 
-1. **Context-Aware Decisions:** Claude understands project scope before starting
-2. **Better Task Analysis:** Project requirements visible from SRS/README
-3. **Version-Aware:** Current version influences approach (new project vs mature)
-4. **Tech Stack Explicit:** Claude knows tech choices before suggesting solutions
-5. **Graceful Degradation:** Works on both new and existing projects
-6. **Reusable:** Cached for multiple requests (efficiency)
-7. **Traceable:** Complete audit trail of what context was read
-8. **Safe:** Encoding issues, missing files, permission errors all handled
+`context-raw.json` is not written by a pipeline run. The loader writes it only
+when the state has `session_path`, which `FlowState` does not declare, so
+LangGraph drops it. Declaring it would also turn on other writes and change which
+folder the context monitor measures, so it is left as it is.
 
 ---
 
-## Execution Timing
+## Enforcement
 
-- **File Detection:** ~10ms (file exists checks)
-- **File Reading:** ~100-200ms (I/O bound)
-- **Metadata Extraction:** ~10ms (regex parsing)
-- **Session Caching:** ~10ms (JSON write)
-- **Total:** <300ms for complete context reading
+None. `hooks/pre_tool_enforcer/policies/context_read.py` is inactive: its hook is
+not registered (ADR-006) and nothing writes the flag it waits for.
 
-**Non-blocking:** Timeout set to 5 seconds (more than sufficient)
+The `pre-tool-gate` MCP server lives in its own repository and has its own
+checks. It is not part of this policy's guarantee.
 
 ---
 
-## Version History
+## Tests
 
-| Version | Date       | Changes |
-|---------|-----------|---------|
-| 1.0.0   | 2026-03-06 | Initial release. Context reading pre-flight policy. |
+`tests/e2e/test_context_reading_policy.py` runs the compiled graph for file
+choice, decoding, deduplication, the cache, the notice and the trace entry.

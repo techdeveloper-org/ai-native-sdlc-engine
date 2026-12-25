@@ -7,7 +7,8 @@ Deduplication is only applied when it saves > 20% of total context space.
 Algorithm:
 1. Tokenize each context string into sentences/lines
 2. Build a fingerprint set (normalized line hashes) from the primary doc
-3. Remove lines from secondary docs that already appear in primary
+3. Remove lines from secondary docs that already appear in an earlier one,
+   leaving code blocks, headings, table rows and short lines alone
 4. Compute space savings: if >= 20%, return deduplicated dict, else return original
 
 Usage:
@@ -16,6 +17,7 @@ Usage:
 """
 
 import hashlib
+import re
 from typing import Dict, List, Tuple
 
 from sdlc_engine.shared.logging.logger_factory import get_logger
@@ -24,6 +26,11 @@ logger = get_logger(__name__)
 
 # Only apply deduplication if it saves more than this fraction of total size
 MIN_SAVINGS_RATIO = 0.20  # 20%
+
+# Shorter lines are structure (list markers, labels, rules) and are never removed
+MIN_DEDUP_LINE_CHARS = 16
+
+_FENCE = re.compile(r"`{3,}|~{3,}")
 
 # Priority order: higher priority docs define the "canonical" text
 # Lines seen in earlier docs are removed from later docs
@@ -68,35 +75,7 @@ def deduplicate_context(contexts: dict) -> dict:
     if original_size == 0:
         return dict(contexts)
 
-    # Build deduplicated versions
-    seen_fingerprints: set = set()
-    deduped_texts: Dict[str, str] = {}
-    total_removed_bytes = 0
-
-    for key in PRIORITY_ORDER:
-        if key not in texts:
-            continue
-
-        original_text = texts[key]
-        lines = original_text.splitlines(keepends=True)
-        kept_lines: List[str] = []
-
-        for line in lines:
-            normalized = line.strip().lower()
-            if not normalized:
-                # Keep empty/whitespace lines to preserve structure
-                kept_lines.append(line)
-                continue
-
-            fp = _fingerprint(normalized)
-            if fp in seen_fingerprints:
-                # This line already appeared in a higher-priority doc
-                total_removed_bytes += len(line.encode("utf-8", errors="ignore"))
-            else:
-                seen_fingerprints.add(fp)
-                kept_lines.append(line)
-
-        deduped_texts[key] = "".join(kept_lines)
+    deduped_texts, _ = _remove_repeats(texts)
 
     # Calculate savings ratio
     new_size = sum(len(t.encode("utf-8", errors="ignore")) for t in deduped_texts.values())
@@ -138,6 +117,72 @@ def deduplicate_context(contexts: dict) -> dict:
 # ============================================================================
 
 
+def _protected_lines(lines: List[str]) -> List[bool]:
+    """Mark the lines deduplication must neither remove nor count as seen.
+
+    Protected are fenced code blocks with their fences, indented code, headings,
+    table rows and lines shorter than MIN_DEDUP_LINE_CHARS. A fence left open,
+    as when the text was cut at a character cap, protects the rest of the text.
+
+    Args:
+        lines: Lines of one document.
+
+    Returns:
+        One flag per line, True when the line is protected.
+    """
+    flags: List[bool] = []
+    fence = ""
+    for line in lines:
+        stripped = line.strip()
+        if fence:
+            flags.append(True)
+            if stripped.startswith(fence) and not stripped.strip(fence[0]):
+                fence = ""
+            continue
+        opening = _FENCE.match(stripped)
+        if opening:
+            fence = opening.group(0)
+            flags.append(True)
+            continue
+        flags.append(
+            len(stripped) < MIN_DEDUP_LINE_CHARS or stripped.startswith(("#", "|")) or line.startswith(("    ", "\t"))
+        )
+    return flags
+
+
+def _remove_repeats(texts: Dict[str, str]) -> Tuple[Dict[str, str], int]:
+    """Drop from each document the lines an earlier one in PRIORITY_ORDER has.
+
+    Repeats inside one document stay, as do protected lines.
+
+    Args:
+        texts: Document key to text.
+
+    Returns:
+        (document key to remaining text, bytes removed)
+    """
+    seen: set = set()
+    kept: Dict[str, str] = {}
+    removed = 0
+    for key in PRIORITY_ORDER:
+        if key not in texts:
+            continue
+        lines = texts[key].splitlines(keepends=True)
+        own: set = set()
+        remaining: List[str] = []
+        for line, protected in zip(lines, _protected_lines(lines)):
+            if not protected:
+                fp = _fingerprint(line.strip().lower())
+                if fp in seen:
+                    removed += len(line.encode("utf-8", errors="ignore"))
+                    continue
+                own.add(fp)
+            remaining.append(line)
+        seen |= own
+        kept[key] = "".join(remaining)
+    return kept, removed
+
+
 def _fingerprint(text: str) -> str:
     """Produce a stable fingerprint for a normalized line of text.
 
@@ -168,21 +213,7 @@ def dedup_savings_estimate(contexts: dict) -> Tuple[float, int, int]:
     if original_size == 0:
         return 0.0, 0, 0
 
-    seen_fps: set = set()
-    removed = 0
-
-    for key in PRIORITY_ORDER:
-        if key not in texts:
-            continue
-        for line in texts[key].splitlines(keepends=True):
-            normalized = line.strip().lower()
-            if not normalized:
-                continue
-            fp = _fingerprint(normalized)
-            if fp in seen_fps:
-                removed += len(line.encode("utf-8", errors="ignore"))
-            else:
-                seen_fps.add(fp)
+    _, removed = _remove_repeats(texts)
 
     new_size = original_size - removed
     ratio = removed / original_size if original_size > 0 else 0.0

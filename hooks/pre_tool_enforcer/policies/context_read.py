@@ -1,6 +1,11 @@
 # pre_tool_enforcer/policies/context_read.py
-# Level 3.0: Block Write/Edit/NotebookEdit/Bash if context files have not been read.
+# INACTIVE. Written to block Write/Edit/NotebookEdit/Bash until context was read.
 # Windows-safe: ASCII only, no Unicode characters.
+"""INACTIVE: this check enforces nothing.
+
+Its hook (pre-tool-enforcer.py) is not registered (ADR-006), and it waits for a
+.context-read-*.json flag that no code in this repository writes.
+"""
 
 import json
 import os
@@ -12,11 +17,10 @@ BLOCKED_IF_NO_CONTEXT = {"Write", "Edit", "NotebookEdit", "Bash"}
 
 
 def check_context_read_complete(tool_name, tool_input):
-    """ENFORCEMENT: Block Write/Edit/NotebookEdit/Bash if context files have NOT been read.
+    """Inactive check: would block a write before SRS, README, CLAUDE.md were read.
 
-    Context-read enforcement: The policy states "read SRS, README, CLAUDE.md before
-    coding". The context-reader.py (Level 3.0) creates a .context-read-SESSION-PID.json
-    flag when it completes. This function checks for that flag.
+    It acts only on a .context-read-SESSION-PID.json flag, which nothing writes,
+    and its hook is not registered. Reading before coding is advice.
 
     Args:
         tool_name (str): Name of the tool being invoked.

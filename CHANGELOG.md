@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.8] - 2026-12-25
+
+### Fixed
+- The context reading policy and README now say what happens: Level 1 reads and caches `SRS`, `README` and `CLAUDE.md` but puts them into no prompt, and reading them before coding is advice that nothing enforces. The `AGENTS.md`, 800-line, parent-folder, `context-cache.json` and prompt-generator claims are removed (#390).
+- `README.md` and `SRS.md` are chosen over other matches such as `README.de.md` or `SRS.docx`, in the loader and in the cache signature (#390).
+- A context file that is not valid UTF-8 is decoded as cp1252 instead of silently losing characters. An entry cached before the upgrade keeps the old text for up to 24 hours (#390).
+- Context deduplication no longer removes lines from code blocks, headings, table rows, short lines or repeats inside one file (#390).
+- A project with no context files now gets a notice, and the `LEVEL_1_CONTEXT` trace entry lists the files loaded (#390).
+- The unregistered context-read hook check is labelled inactive (#390).
+
+---
+
 ## [2.7.7] - 2026-12-25
 
 ### Fixed

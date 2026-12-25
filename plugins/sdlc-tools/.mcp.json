@@ -4,7 +4,7 @@
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/techdeveloper-org/ai-native-sdlc-engine@v2.7.7",
+        "git+https://github.com/techdeveloper-org/ai-native-sdlc-engine@v2.7.8",
         "sdlc-engine-mcp"
       ]
     }

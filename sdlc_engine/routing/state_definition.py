@@ -119,6 +119,7 @@ class FlowState(TypedDict, total=False):
 
     # Context Management
     context_loaded: bool  # Successfully loaded context
+    context_files_loaded: List[str]  # Labels of the context files loaded; kept after cleanup
     context_percentage: float  # Context usage (0-100)
     context_threshold_exceeded: bool  # True if context > 85% (emergency routing)
     context_error: Optional[str]

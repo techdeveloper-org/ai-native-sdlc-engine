@@ -3,7 +3,7 @@
 > **The Universal, Model-Agnostic Zero-Debt SDLC Automation Framework**
 > *Automate the entire software engineering lifecycle — from task planning to merged PR — with continuous technical debt auto-remediation across any AI model, IDE, terminal, or CI/CD pipeline.*
 
-**Version:** 2.7.7 | **Last Updated:** 2026-12-25
+**Version:** 2.7.8 | **Last Updated:** 2026-12-25
 
 [![Version](https://img.shields.io/badge/Version-2.1.1-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-green)](https://python.org)
@@ -164,7 +164,7 @@ The table below provides a high-level summary of the 11 execution stages, their 
 
 | Stage & Level | Phase Scope | Governing Policies | Enforced Gates & Exit Invariants |
 |:---|:---|:---|:---|
-| **Stage 0 (Level 0)** | Pre-Flight Sanitization | Policies 1–4, 6 (Path, UTF-8, Unicode, Recovery, Context) | Clean workspace; backslash drive paths and `.py` UTF-8/BOM findings cleared or reported; docs read <= 800 lines. |
+| **Stage 0 (Level 0)** | Pre-Flight Sanitization | Policies 1–4, 6 (Path, UTF-8, Unicode, Recovery, Context) | Clean workspace; backslash drive paths and `.py` UTF-8/BOM findings cleared or reported. Policy 6 is advice only and runs in Level 1. |
 | **Stage 1 (Level 1)** | Context & State Sync | Policies 5, 7–9 (History Count, Session, Budget, Compaction) | Unique session UUID, $2/task budget ceiling armed, context headroom sized. |
 | **Stage 2 (Level 2, Step 0)** | AST CallGraph Pre-Analysis | Policies 10–14 (CallGraph, CodeGraph, Patterns, Scripts, Decision Engine) | Complete blast radius mapped, circular dependencies flagged, risk score [1–25]. |
 | **Stage 3 (Level 2, Step 1)** | Planning & Model Routing | Policies 15–20 (Plan Mode, Breakdown, Models, Anti-Hallucination, Consultation, Prompt) | **BLOCKING**: Plan approved first, atomic subtasks in `task.md`, zero hallucinated APIs. |
@@ -191,9 +191,9 @@ The following sections explain the exact chronological execution order across ea
 | **2** | [`policies/encoding-validation-policy.md`](policies/encoding-validation-policy.md) | Warns by default; stops the run with `SDLC_STRICT_PREFLIGHT=1` or an interactive abort | Checks `.py` files for a UTF-8 BOM, null bytes and non-UTF-8 bytes; reports characters that stop a `.py` file compiling, when Python's error names them; strings and comments are left alone. | Findings; safe rewrites applied |
 | **3** | [`policies/unicode-fix-policy.md`](policies/unicode-fix-policy.md) | Transformative (console) / report-only (files) | Sets the console streams to UTF-8 and warns about mixed line endings, control characters, bidi controls and lossy characters. Project files are not rewritten. Runs only in the pipeline, not in the plugin or MCP tools. | UTF-8 console, audit state keys |
 | **4** | [`policies/recovery-policy.md`](policies/recovery-policy.md) | Recovery Ladder | Recovers from failed Level 0 path and encoding checks: backed-up auto-fix, at most 3 passes, then the escalation gate. `--dry-run` does not stop these rewrites. | Fixed files, or the problems left for a person |
-| **6** | [`policies/context-reading-policy.md`](policies/context-reading-policy.md) | Guardrail | Mandates reading `README.md`, `SRS.md`, and `AGENTS.md` before coding, capped at 800 lines budget. | Project baseline context |
+| **6** | [`policies/context-reading-policy.md`](policies/context-reading-policy.md) | Guardrail (advice only) | Read `SRS.md`, `README.md` and `CLAUDE.md` before coding; nothing blocks. Level 1 reads and caches them (first 5,000 characters each) but puts them into no prompt. | Names of the files loaded, in the flow trace |
 
-* **Gate Exit Criterion**: Environment verified clean, or the findings reported (backslash drive paths and encoding findings included), and project baseline understood.
+* **Gate Exit Criterion**: Environment verified clean, or the findings reported (backslash drive paths and encoding findings included). Policy 6 adds no gate.
 
 #### Stage 1: Context & State Synchronization (Level 1, Steps 5 and 7–9)
 * **Chronological Position**: **Step 2 (T = 1)**. Runs after environment sanitization to provision session boundaries and spend caps.
@@ -475,7 +475,7 @@ The engine operates under **47 autonomous governance policies** housed in [`poli
 | [`policies/anti-hallucination-enforcement.md`](policies/anti-hallucination-enforcement.md) | Enforces strict grounding and verification against hallucinated packages, APIs, and paths. | If an LLM attempts to import `org.company.auth.SuperSecurity`, the AST grounding gate blocks execution and requires a package declared in `pom.xml` / `requirements.txt`. |
 | [`policies/encoding-validation-policy.md`](policies/encoding-validation-policy.md) | Checks Python `.py` files only: UTF-8 BOM, null bytes, non-UTF-8 bytes and characters that stop a file compiling. | Reports characters that stop a `.py` file compiling, when Python's error names them; strings and comments are left alone. A closing smart quote that leaves a string unterminated gets a warning with file and line when it is on the line Python reports (a quote on a later line of a multi-line string is not warned about). |
 | [`policies/windows-path-policy.md`](policies/windows-path-policy.md) | Detects and reports hardcoded Windows drive paths on every platform. | Reports `r"C:\Users\app\main.py"` in code for a manual fix; rewrites the same path in a comment to `C:/Users/app/main.py`. Code is never changed automatically and drive letters are not stripped. |
-| [`policies/context-reading-policy.md`](policies/context-reading-policy.md) | Mandatory pre-flight mandate requiring the agent to read `README.md`, `SRS.md`, and `CLAUDE.md` before coding. | Prevents an agent from rewriting a working authentication module simply because it didn't read the existing architecture spec first. |
+| [`policies/context-reading-policy.md`](policies/context-reading-policy.md) | Advice to read `README.md`, `SRS.md` and `CLAUDE.md` before coding. The pipeline reads and caches them but does not inject them, and nothing enforces the advice. | Before rewriting a working authentication module, open the existing requirements spec yourself; the pipeline will not hand it to the model. |
 | [`policies/recovery-policy.md`](policies/recovery-policy.md) | Level 0 recovery that runs when a path, encoding or console check fails. | A `.py` file with a UTF-8 BOM is backed up, rewritten and checked again; a file with a null byte is reported for a manual fix. |
 | [`policies/error-recovery-policy.md`](policies/error-recovery-policy.md) | Operational error-recovery protocol with retry budgets, fallback ladders, and exponential backoff. | If a rate-limit error (HTTP 429) occurs during an API call, applies an exponential jittered backoff rather than crashing the pipeline. |
 

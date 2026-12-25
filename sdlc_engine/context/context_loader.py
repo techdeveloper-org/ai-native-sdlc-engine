@@ -15,6 +15,7 @@ except ImportError:
 
 from sdlc_engine.shared.logging.logger_factory import get_logger
 
+from .context_cache import find_context_file
 from .helpers import (
     _CONTEXT_CACHE_AVAILABLE,
     _DEDUPLICATOR_AVAILABLE,
@@ -59,28 +60,43 @@ CONTEXT_THRESHOLD_WARNING = 0.70  # 70% - log warning
 CONTEXT_THRESHOLD_HIGH = 0.85  # 85% - log high warning, consider streaming
 CONTEXT_THRESHOLD_EMERGENCY = 0.95  # 95% - stop loading, trigger cleanup
 
-# Streaming: files larger than this threshold are read in chunks to avoid OOM
+# Streaming: of files this large only the head is read, to avoid OOM
 STREAMING_THRESHOLD = 1_000_000  # 1 MB
-STREAMING_CHUNK_SIZE = 65_536  # 64 KB per read chunk
 
 # Max content per file (5 KB snippet)  # v1.15.2: removed stale "sent to TOON" reference
 MAX_CONTENT_CHARS = 5000
 
 
+def _read_text(file_path, max_chars=-1):
+    """Read a context file as UTF-8, or as cp1252 when it is not valid UTF-8.
+
+    The fallback replaces the few bytes cp1252 leaves undefined, so no character
+    is dropped without a trace.
+
+    Args:
+        file_path: File to read.
+        max_chars: Characters to return from the start; -1 reads everything.
+
+    Returns:
+        The decoded text.
+    """
+    try:
+        with open(str(file_path), "r", encoding="utf-8") as fh:
+            return fh.read(max_chars)
+    except UnicodeDecodeError:
+        with open(str(file_path), "r", encoding="cp1252", errors="replace") as fh:
+            return fh.read(max_chars)
+
+
 def _stream_file_head(
     file_path,
     max_chars=MAX_CONTENT_CHARS,
-    chunk_size=STREAMING_CHUNK_SIZE,
 ):
-    """Stream the head of a large file without loading it fully into memory.
-
-    Reads file in chunks until max_chars bytes accumulated or EOF reached.
-    This avoids OOM errors for large SRS / README files.
+    """Return the head of a large file without loading the whole file.
 
     Args:
         file_path: Path object to read
         max_chars: Maximum characters to return
-        chunk_size: Read chunk size in bytes
 
     Returns:
         String containing up to max_chars characters from the start of the file
@@ -88,21 +104,7 @@ def _stream_file_head(
     Raises:
         Exception: On file read errors (not caught here - caller handles)
     """
-    collected = []
-    collected_len = 0
-
-    with open(str(file_path), "r", encoding="utf-8", errors="ignore") as fh:
-        while collected_len < max_chars:
-            remaining = max_chars - collected_len
-            # Read a chunk no larger than chunk_size and no larger than remaining
-            read_size = min(chunk_size, remaining)
-            chunk = fh.read(read_size)
-            if not chunk:
-                break
-            collected.append(chunk)
-            collected_len += len(chunk)
-
-    return "".join(collected)
+    return _read_text(file_path, max_chars)
 
 
 def _read_file_with_timeout(
@@ -116,13 +118,13 @@ def _read_file_with_timeout(
     On Windows, threading-based timeout is used (signal module is POSIX-only).
 
     Optimization (Task #6 - Memory Pressure):
-    When use_streaming=True the file is read in chunks via _stream_file_head()
+    When use_streaming=True only the head is read, via _stream_file_head(),
     to avoid loading the full multi-MB file into memory.
 
     Args:
         file_path: Path to read
         timeout_seconds: Max seconds to allow for the read
-        use_streaming: If True, use chunked streaming instead of read_text()
+        use_streaming: If True, read only the head of the file
         max_chars: Max characters to return when streaming (ignored otherwise)
 
     Returns:
@@ -146,7 +148,7 @@ def _read_file_with_timeout(
             if use_streaming:
                 result[0] = _stream_file_head(file_path, max_chars=max_chars)
             else:
-                result[0] = file_path.read_text(encoding="utf-8", errors="ignore")
+                result[0] = _read_text(file_path)
         except Exception as e:
             exc[0] = e
 
@@ -165,6 +167,16 @@ def _read_file_with_timeout(
     return result[0] or ""
 
 
+def _report_context_files(files_loaded):
+    """Say on stderr when a project gave Level 1 no context file.
+
+    Args:
+        files_loaded: Labels of the files that were loaded.
+    """
+    if not files_loaded:
+        print("[LEVEL 1 CONTEXT LOADER] NOTICE: no context files loaded (SRS, README, CLAUDE.md)", file=sys.stderr)
+
+
 def node_context_loader(state):
     """Load context from PROJECT FILES (not ~/.claude/memory/).
 
@@ -175,15 +187,20 @@ def node_context_loader(state):
       remaining files still load (partial context returned, not empty context)
     - Total timeout (120s) guard: stops adding files once limit hit; already
       loaded files are returned as partial context
-    - Memory-pressure streaming: files >= STREAMING_THRESHOLD (1MB) are read
-      in 64KB chunks via _stream_file_head() to avoid OOM
+    - Memory-pressure streaming: of files >= STREAMING_THRESHOLD (1MB) only the
+      head is read, via _stream_file_head(), to avoid OOM
     - Total memory budget: stops loading once MAX_TOTAL_SIZE reached
     - Partial context: context_data["files_loaded"] reflects what actually loaded
 
     Reads from project folder (root only, no deep recursion):
-    - SRS.*
-    - README.*
+    - SRS.md, else the first SRS.*
+    - README.md, else the first README.*
     - CLAUDE.md
+
+    The content is cached and then discarded by the cleanup node; it is not put
+    into any prompt. context-raw.json is written only when the state carries
+    session_path, which FlowState does not declare, so a compiled graph run
+    never writes it.
     """
     import time
 
@@ -230,7 +247,9 @@ def node_context_loader(state):
                             "load_time_ms": elapsed_ms,
                         },
                     )
+                    _report_context_files(cached.get("files_loaded", []))
                     _cache_hit_result = {
+                        "context_files_loaded": list(cached.get("files_loaded", [])),
                         "context_data": cached,
                         "context_loaded": True,
                         "files_loaded_count": len(cached.get("files_loaded", [])),
@@ -310,12 +329,10 @@ def node_context_loader(state):
                     load_warnings.append(msg)
                     break
 
-                # Find matching files in root only (no recursive glob); skip directories
-                matched = [m for m in project_root.glob(glob_pattern) if m.is_file()]
-                if not matched:
+                # Root only (no recursive glob); directories are skipped
+                file_path = find_context_file(project_root, glob_pattern)
+                if file_path is None:
                     continue
-
-                file_path = matched[0]
 
                 # --- File size check ---
                 try:
@@ -412,6 +429,8 @@ def node_context_loader(state):
                 skipped_files.append(label)
                 continue
 
+        _report_context_files(context_data["files_loaded"])
+
         # ---- Context deduplication ----
         if (
             _DEDUPLICATOR_AVAILABLE
@@ -482,6 +501,7 @@ def node_context_loader(state):
 
         # Return partial context - whatever loaded successfully
         result = {
+            "context_files_loaded": list(context_data["files_loaded"]),
             "context_data": context_data,
             "context_loaded": True,
             "files_loaded_count": len(context_data.get("files_loaded", [])),
@@ -558,6 +578,7 @@ def node_context_loader(state):
         result = {
             "context_loaded": False,
             "context_error": str(e),
+            "context_files_loaded": [],
             "context_data": {},
             "files_loaded_count": 0,
             "context_skipped_files": [],

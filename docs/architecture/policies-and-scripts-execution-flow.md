@@ -162,7 +162,7 @@ Failure Prevention:
 3. 3-level-flow.py runs ALL 3 LEVELS:
 
    🔵 LEVEL 1 (SYNC):
-   - context-reader.py → Load README + SRS + CLAUDE.md
+   - context_loader.py → Read and cache SRS, README, CLAUDE.md (not put into any prompt)
    - session-loader.py → Load previous sessions
    - preference-loader.py → Load user preferences
    - pattern-detector.py → Detect code patterns
