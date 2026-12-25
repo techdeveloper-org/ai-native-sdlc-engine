@@ -504,6 +504,7 @@ class FlowState(TypedDict, total=False):
     step4_changes_summary: Optional[Dict]  # Summary of changes
     step4_execution_time_ms: Optional[float]
     step4_error: Optional[str]
+    step4_auto_fix_result: Optional[Dict]  # SonarQube auto-fix outcome of the last Step 4 pass
 
     # Step 10: CallGraph implementation context
     step4_call_context: Optional[Dict]  # Implementation context from CallGraph

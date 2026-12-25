@@ -64,11 +64,11 @@ _TEMPLATE_RULES = {
     "python:unused-import",
     "python:hardcoded-credentials",
     "python:todo-comment",
-    "python:eval-exec",
 }
 
 # Rules that need LLM guidance only (no safe auto-edit)
 _LLM_ONLY_RULES = {
+    "python:eval-exec",
     "python:function-too-long",
     "python:cognitive-complexity",
 }
@@ -280,19 +280,10 @@ def generate_fix_instruction(
         )
 
     # ------------------------------------------------------------------
-    # eval_usage  ->  comment with warning + suggest ast.literal_eval
+    # eval_usage  ->  no code change: no line edit can replace eval/exec safely
     # ------------------------------------------------------------------
     elif "eval-exec" in rule_lower or "eval" in rule_lower:
-        fix_type = "auto"
-        if source_line:
-            indent = len(source_line) - len(source_line.lstrip())
-            indent_str = source_line[:indent]
-            template_fix = (
-                indent_str + "# WARNING: eval/exec removed - use ast.literal_eval() for data "
-                "or importlib for dynamic imports\n" + source_line
-            )
-        else:
-            template_fix = None
+        fix_type = "llm"
         instruction = (
             "Remove or replace eval()/exec(). "
             "For parsing data literals use ast.literal_eval(). "
@@ -542,13 +533,15 @@ def run_fix_loop(
     findings: List[Dict[str, Any]],
     max_iterations: int = 3,
 ) -> Dict[str, Any]:
-    """Run the fix-verify loop.
+    """Run the fix-verify loop. Edits files under project_root in place.
 
     Steps per iteration:
         1. Plan fixes from current findings list.
         2. Apply template fixes (auto-fixable ones).
-        3. Re-scan to verify fixes worked (uses run_basic_scan - fast).
-        4. If new issues found, repeat (up to max_iterations).
+        3. Re-scan the files named by the initial findings (run_basic_scan).
+           Findings in non-Python files cannot be re-scanned and are kept.
+        4. If findings remain, repeat (up to max_iterations per call; the
+           limit is not tracked per file across calls).
         5. Stop early if no progress (same count after fix attempt).
 
     Args:
@@ -565,6 +558,10 @@ def run_fix_loop(
             fixes_applied (list):        Per-fix result records.
             llm_fixes_needed (list):     Findings requiring LLM intervention.
             success (bool):              True if all auto-fixable findings resolved.
+            files_changed (list):        Files a template fix was written to.
+            files_with_findings_left (list): Files that still have findings.
+
+        Both file lists are also logged as warnings when not empty.
     """
     # Lazy import to avoid circular dependency
     try:
@@ -580,6 +577,8 @@ def run_fix_loop(
         "fixes_applied": [],
         "llm_fixes_needed": [],
         "success": False,
+        "files_changed": [],
+        "files_with_findings_left": [],
     }
 
     if not findings:
@@ -588,6 +587,7 @@ def run_fix_loop(
 
     current_findings = list(findings)
     initial_count = len(findings)
+    scoped_files = sorted({str(f.get("file", "")) for f in findings if f.get("file")})
     all_fixes_applied: List[Dict[str, Any]] = []
     llm_needed: List[Dict[str, Any]] = []
 
@@ -605,7 +605,8 @@ def run_fix_loop(
         iteration_llm: List[Dict[str, Any]] = []
 
         for finding in planned:
-            fix_instruction = generate_fix_instruction(finding)
+            abs_path = _resolve_abs_path(project_root, finding.get("file", ""))
+            fix_instruction = generate_fix_instruction({**finding, "file": abs_path})
 
             fix_record: Dict[str, Any] = {
                 "file": finding.get("file", ""),
@@ -618,8 +619,6 @@ def run_fix_loop(
             }
 
             if fix_instruction["fix_type"] == "auto":
-                # Resolve absolute file path
-                abs_path = _resolve_abs_path(project_root, finding.get("file", ""))
                 apply_result = apply_template_fix(abs_path, fix_instruction)
                 fix_record["applied"] = apply_result["applied"]
                 fix_record["error"] = apply_result.get("error")
@@ -642,9 +641,10 @@ def run_fix_loop(
         new_count = prev_count
         if iteration_applied > 0 and _scanner is not None:
             try:
-                scan_result = _scanner.run_basic_scan(project_root)
+                scan_result = _scanner.run_basic_scan(project_root, scoped_files)
                 if scan_result.get("scan_success"):
-                    current_findings = scan_result.get("findings", [])
+                    unscanned = [f for f in current_findings if not str(f.get("file", "")).endswith(".py")]
+                    current_findings = scan_result.get("findings", []) + unscanned
                     new_count = len(current_findings)
                 else:
                     logger.debug(
@@ -686,6 +686,21 @@ def run_fix_loop(
     result["fixes_applied"] = all_fixes_applied
     result["llm_fixes_needed"] = llm_needed
     result["success"] = success
+    result["files_changed"] = sorted({str(r["file"]) for r in all_fixes_applied if r["applied"]})
+    result["files_with_findings_left"] = sorted({str(f.get("file", "")) for f in current_findings})
+
+    if result["files_changed"]:
+        logger.warning(
+            "SonarQube auto-fix rewrote files in place (a .bak beside each holds the text before the last edit): %s",
+            ", ".join(result["files_changed"]),
+        )
+    if result["files_with_findings_left"]:
+        logger.warning(
+            "SonarQube auto-fix left %d finding(s) after %d iteration(s) in: %s",
+            final_remaining,
+            result["iterations"],
+            ", ".join(result["files_with_findings_left"]),
+        )
 
     return result
 

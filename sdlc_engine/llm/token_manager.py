@@ -1,6 +1,10 @@
 """
 Token Budget Manager - Real-time token budget tracking and enforcement.
 
+NOT WIRED: no pipeline node, hook or script creates a TokenBudget, so it enforces
+nothing. Its step names follow the old pipeline numbering.
+See policies/cost-and-token-budget-policy.md.
+
 Each Level 3 pipeline execution has a fixed TOTAL_BUDGET of tokens across all steps.
 Budget is divided into per-step allocations.  The manager tracks actual usage,
 warns when a step is approaching its allocation, and raises BudgetExceededError

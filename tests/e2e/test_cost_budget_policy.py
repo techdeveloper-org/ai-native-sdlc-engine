@@ -1,0 +1,246 @@
+"""What policies/cost-and-token-budget-policy.md says happens, on the real full-mode graph.
+
+Each test runs the compiled graph in a child process with ``LLM_PROVIDER=claude_cli``
+and a stand-in ``claude`` executable on PATH, so the real provider, step 4 and the
+auto-fixer do the work. Nothing calls a network or a model and no key is passed on.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.e2e
+
+_ROOT = Path(__file__).resolve().parents[2]
+_PASSED_ON = ("SYSTEMROOT", "COMSPEC", "PATHEXT", "TEMP", "TMP")
+_END = "END-OF-TEMPLATE"
+
+_FAKE_CLAUDE = """
+import json, os, sys
+
+prompt = sys.stdin.buffer.read().decode("utf-8")
+with open(os.environ["FAKE_CALLS"], "a", encoding="utf-8") as handle:
+    handle.write(json.dumps({"argv": sys.argv[1:], "stdin": prompt}) + chr(10))
+print("File: app.py")
+print("done")
+"""
+
+_LAUNCHER = """
+import json, logging, os, sys
+from pathlib import Path
+
+from sdlc_engine.pipeline import orchestrator
+
+project, out, review = sys.argv[1], sys.argv[2], sys.argv[3]
+warnings = []
+
+
+class Collect(logging.Handler):
+    def emit(self, record):
+        warnings.append(record.getMessage())
+
+
+logging.getLogger("sdlc_engine.sonarqube.sonar_auto_fixer").addHandler(Collect(logging.WARNING))
+if review == "fail":
+    orchestrator.step5_pull_request_node = lambda state: {
+        "step5_review_passed": False,
+        "step5_status": "OK",
+        "step5_review_issues": ["still broken"],
+    }
+
+graph = orchestrator.create_flow_graph(hook_mode=False)
+state = {
+    "session_id": "cost-e2e",
+    "project_root": project,
+    "task_description": "fix app.py",
+    "user_message": "fix app.py",
+}
+config = {"configurable": {"thread_id": "cost-e2e"}, "recursion_limit": 200}
+nodes, fixes = [], []
+for event in graph.stream(state, config=config):
+    nodes += list(event)
+    update = event.get("sdlc_step4_implementation")
+    if update:
+        fixes.append(update.get("step4_auto_fix_result"))
+kept = graph.get_state(config).values.get("step4_auto_fix_result")
+Path(out).write_text(json.dumps({"nodes": nodes, "fixes": fixes, "kept": kept, "warnings": warnings}, default=str), encoding="utf-8")
+"""
+
+
+def _bare_excepts(count: int, prefix: str = "f") -> str:
+    """Return Python source with ``count`` bare except clauses.
+
+    Args:
+        count: Number of functions.
+        prefix: Function name prefix.
+
+    Returns:
+        str: Source text.
+    """
+    block = "def %s%d():\n    try:\n        pass\n    except:\n        pass\n"
+    return "".join(block % (prefix, index) for index in range(count))
+
+
+def _left(path: Path) -> int:
+    """Count the bare except clauses still in a file.
+
+    Args:
+        path: Python file.
+
+    Returns:
+        int: Number of clauses.
+    """
+    return path.read_text(encoding="utf-8").count("except:\n")
+
+
+def _run(tmp_path: Path, files: dict, review: str = "real", template: str = "Plan the task.\n") -> tuple:
+    """Run the full-mode graph on a fresh project, from a folder outside it.
+
+    Args:
+        tmp_path: Temporary directory.
+        files: Source text by file name.
+        review: ``fail`` to make every step 5 review fail.
+        template: Body of the orchestration template.
+
+    Returns:
+        tuple: Project folder, graph report and fake claude calls.
+    """
+    project, home, library, tools = (tmp_path / name for name in ("project", "home", "library", "tools"))
+    for folder in (project, home, library, tools):
+        folder.mkdir()
+    for name, text in files.items():
+        (project / name).write_text(text, encoding="utf-8")
+    (library / "ORCHESTRATION_TEMPLATE.md").write_text("# Template\n\n" + template + _END + "\n", encoding="utf-8")
+    (library / "VERSION").write_text("1.0.0\n", encoding="utf-8")
+    fake = tools / "fake_claude.py"
+    fake.write_text(_FAKE_CLAUDE, encoding="utf-8")
+    if os.name == "nt":
+        (tools / "claude.cmd").write_text('@"%s" "%s" %%*\n' % (sys.executable, fake), encoding="utf-8")
+    else:
+        launcher = tools / "claude"
+        launcher.write_text('#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, fake), encoding="utf-8")
+        launcher.chmod(0o755)
+
+    env = {name: os.environ[name] for name in _PASSED_ON if name in os.environ}
+    env.update(
+        PATH=os.pathsep.join([str(tools), os.path.dirname(shutil.which("git"))]),
+        HOME=str(home),
+        USERPROFILE=str(home),
+        SDLC_HOME=str(home),
+        PYTHONPATH=os.pathsep.join([str(_ROOT), *filter(None, sys.path)]),
+        PYTHONUTF8="1",
+        PYTHONDONTWRITEBYTECODE="1",
+        CLAUDE_GLOBAL_LIB_PATH=str(library),
+        CLAUDE_HOOK_MODE="0",
+        LLM_PROVIDER="claude_cli",
+        FAKE_CALLS=str(tmp_path / "calls.jsonl"),
+    )
+    subprocess.run(["git", "init", "-q"], cwd=project, env=env, check=True)
+    out = tmp_path / "report.json"
+    done = subprocess.run(
+        [sys.executable, "-c", _LAUNCHER, str(project), str(out), review],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=170,
+    )
+    assert done.returncode == 0, done.stderr[-3000:]
+    calls_file = tmp_path / "calls.jsonl"
+    calls = [json.loads(line) for line in calls_file.read_text(encoding="utf-8").splitlines()]
+    return project, json.loads(out.read_text(encoding="utf-8")), calls
+
+
+def _implementation_calls(calls: list) -> list:
+    """Return the calls made with the deep tier, which is step 4.
+
+    Args:
+        calls: Calls recorded by the fake claude.
+
+    Returns:
+        list: Matching calls.
+    """
+    return [call for call in calls if "opus" in call["argv"]]
+
+
+def _warning(report: dict, start: str) -> str:
+    """Return the auto-fixer warnings that start with a phrase.
+
+    Args:
+        report: Graph report of the run.
+        start: Phrase the warning starts with.
+
+    Returns:
+        str: Matching messages joined.
+    """
+    return " ".join(line for line in report["warnings"] if line.startswith("SonarQube auto-fix " + start))
+
+
+def test_long_prompt_reaches_claude_once_and_whole_on_stdin(tmp_path: Path) -> None:
+    """A 30k prompt goes to the CLI on stdin, not cut and not doubled."""
+    body = "Plan the task.\n" + "detail line\n" * 2500
+    _, _, calls = _run(tmp_path, {"app.py": "x = 1\n"}, template=body)
+
+    (call,) = _implementation_calls(calls)
+    assert call["argv"] == ["-p", "--model", "opus"]
+    assert len(call["stdin"]) > 30000
+    assert "[truncated]" not in call["stdin"]
+    assert call["stdin"].count(_END) == 1
+    assert not call["stdin"].startswith("SYSTEM:")
+
+
+def test_auto_fix_changes_only_scanned_files_and_says_so(tmp_path: Path) -> None:
+    """From another folder, the reported file is fixed, others are left, and the change is warned about."""
+    files = {"app.py": _bare_excepts(1), "untouched.py": _bare_excepts(2, "g")}
+    project, report, _ = _run(tmp_path, files)
+
+    assert _left(project / "app.py") == 0
+    assert (project / "app.py.bak").is_file()
+    assert _left(project / "untouched.py") == 2
+    assert not (project / "untouched.py.bak").exists()
+    assert report["kept"]["files_changed"] == ["app.py"]
+    assert report["kept"]["findings_remaining"] == 0
+    assert "app.py" in _warning(report, "rewrote")
+    assert "untouched.py" not in _warning(report, "rewrote")
+    assert not _warning(report, "left")
+
+
+def test_clean_file_is_not_rewritten_and_no_warning_is_logged(tmp_path: Path) -> None:
+    """With nothing to fix there is no edit, no backup, no result and no warning."""
+    project, report, _ = _run(tmp_path, {"app.py": "x = 1\n"})
+
+    assert (project / "app.py").read_text(encoding="utf-8") == "x = 1\n"
+    assert not (project / "app.py.bak").exists()
+    assert report["fixes"] == [None]
+    assert report["kept"] is None
+    assert report["warnings"] == []
+
+
+def test_eval_is_reported_not_edited(tmp_path: Path) -> None:
+    """An eval call keeps its line, gets no comment and is listed as left."""
+    source = "def run(text):\n    return eval(text)\n"
+    project, report, _ = _run(tmp_path, {"app.py": source})
+
+    assert (project / "app.py").read_text(encoding="utf-8") == source
+    assert not (project / "app.py.bak").exists()
+    assert report["kept"]["files_changed"] == []
+    assert report["kept"]["files_with_findings_left"] == ["app.py"]
+    assert "app.py" in _warning(report, "left")
+    assert not _warning(report, "rewrote")
+
+
+def test_failing_review_gives_two_iterations_in_each_of_four_passes(tmp_path: Path) -> None:
+    """The limit is per pass, so four passes fix up to eight batches of one file."""
+    project, report, _ = _run(tmp_path, {"app.py": _bare_excepts(90)}, review="fail")
+
+    assert report["nodes"].count("sdlc_step4_implementation") == 4
+    assert [fix["iterations"] for fix in report["fixes"]] == [2, 2, 2, 2]
+    assert _left(project / "app.py") == 10
+    assert "app.py" in _warning(report, "left")

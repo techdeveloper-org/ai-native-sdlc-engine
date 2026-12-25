@@ -202,7 +202,8 @@ class ClaudeCLIProvider(LLMProvider):
         stops a systemically failing CLI from being called again.
 
         Args:
-            prompt: Prompt text; truncated to 10k chars to stay within CLI limits.
+            prompt: Prompt text, passed whole on stdin so no command-line length
+                limit applies.
             model: Tier key mapped to a CLI model alias via MODEL_MAP.
             temperature: Accepted for interface parity; the CLI ignores it.
             timeout: Seconds of CLI silence tolerated before the child is treated
@@ -218,15 +219,13 @@ class ClaudeCLIProvider(LLMProvider):
 
         cli_model = self.MODEL_MAP.get(model, "haiku")
 
-        if len(prompt) > 10000:
-            prompt = prompt[:10000] + "\n[truncated]"
-
         env = os.environ.copy()
         env["CLAUDE_WORKFLOW_RUNNING"] = "1"
 
         try:
             result = run_supervised(
-                [self._claude_path, "-p", "--model", cli_model, prompt],
+                [self._claude_path, "-p", "--model", cli_model],
+                input=prompt,
                 lease_interval=timeout,
                 lease_name="llm_claude_cli",
                 env=env,

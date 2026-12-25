@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.10] - 2026-12-25
+
+### Fixed
+- The cost and token budget policy and README now say what happens: there are no spend caps, warnings, budget env vars, cost circuit breaker, turn cap or cost-based model routing, and `LLM_PROVIDER=auto` uses configured paid APIs before the `claude` CLI with no cap (#394).
+- The `claude_cli` provider sends the whole prompt on stdin instead of cutting it at 10,000 characters and passing it as an argument. Large prompts now use correspondingly more of your quota (#394).
+- Step 4 sends the orchestration prompt once when the system prompt and user message are identical (#394).
+- The auto-fixer only rescans the files its first scan reported, reads them from the project folder whatever the current directory, no longer edits `eval`/`exec` lines, and warns which files it rewrote and which still have findings (#394).
+- `step4_auto_fix_result` is a state field, so the fixer's outcome is no longer dropped (#394).
+
 ## [2.7.9] - 2026-12-25
 
 ### Fixed
