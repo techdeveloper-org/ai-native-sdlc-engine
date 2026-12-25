@@ -108,8 +108,8 @@ not.
 
 `context-raw.json` is not written by a pipeline run. The loader writes it only
 when the state has `session_path`, which `FlowState` does not declare, so
-LangGraph drops it. Declaring it would also turn on other writes and change which
-folder the context monitor measures, so it is left as it is.
+LangGraph drops it. Declaring it would also turn on other writes, so it is left
+as it is.
 
 ---
 

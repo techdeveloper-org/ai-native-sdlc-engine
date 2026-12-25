@@ -108,8 +108,6 @@ class StepKeys:
     # LEVEL 1: SESSION & CONTEXT SYNCHRONIZATION
     # ------------------------------------------------------------------
     CONTEXT_LOADED = "context_loaded"
-    CONTEXT_PERCENTAGE = "context_percentage"
-    CONTEXT_THRESHOLD_EXCEEDED = "context_threshold_exceeded"
     CONTEXT_CACHE_HIT = "context_cache_hit"
     FILES_LOADED_COUNT = "files_loaded_count"
     SESSION_CHAIN_LOADED = "session_chain_loaded"

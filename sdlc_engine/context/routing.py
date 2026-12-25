@@ -10,7 +10,6 @@ CHANGE LOG (v1.15.0):
 
 import os
 import sys
-from pathlib import Path
 
 try:
     from sdlc_engine.routing.flow_state import FlowState
@@ -19,7 +18,7 @@ except ImportError:
 
 from sdlc_engine.shared.logging.logger_factory import get_logger
 
-from .helpers import _LEVEL1_TELEMETRY_DIR, _load_architecture_script, _time_mod, write_level_log
+from .helpers import _LEVEL1_TELEMETRY_DIR, _time_mod, write_level_log
 
 logger = get_logger(__name__)
 
@@ -80,10 +79,7 @@ def level1_merge_node(state):
         "merge",
         "OK",
         _time_mod.time() - _step_start,
-        {
-            "level1_complete": True,
-            "context_percentage": state.get("context_percentage", 0),
-        },
+        {"level1_complete": True},
     )
     # Telemetry
     try:
@@ -114,11 +110,10 @@ def level1_merge_node(state):
 
 
 def cleanup_level1_memory(state):
-    """Actually remove verbose variables from state.
+    """Drop the loaded file text from state after the Level 1 merge.
 
-    This is called AFTER level1_merge to free up RAM.
-
-    VERIFICATION: Log memory usage before/after cleanup to confirm clearing.
+    This frees Python memory only. It measures, compacts and limits nothing in
+    Claude's context window, which Claude Code manages itself.
     """
 
     # Collect size information before cleanup (for verification)
@@ -154,27 +149,6 @@ def cleanup_level1_memory(state):
                 print("    {} {:.1f}KB freed".format(field, size_kb), file=sys.stderr)
         print("  Memory cleanup complete\n", file=sys.stderr)
 
-    # ---- Best-effort: estimate context window usage after cleanup ----
-    _context_monitor_result = {}
-    try:
-        _monitor_mod = _load_architecture_script("context_monitor.py")
-        if _monitor_mod is not None and hasattr(_monitor_mod, "estimate_context_usage"):
-            _session_path_val = state.get("session_path", "")
-            _session_dir = Path(_session_path_val) if _session_path_val else None
-            _usage = _monitor_mod.estimate_context_usage(_session_dir)
-            _context_monitor_result = {
-                "context_percentage": _usage.get("percentage", 0.0),
-                "context_percentage_display": _usage.get("percentage_display", ""),
-                "context_threshold_zone": _usage.get("threshold_zone", ""),
-                "context_estimated_tokens": _usage.get("estimated_tokens", 0),
-                "context_recommendation": _usage.get("recommendation", ""),
-            }
-    except Exception as _mon_exc:
-        print(
-            "[LEVEL 1 CLEANUP] Context monitor skipped: {}".format(_mon_exc),
-            file=sys.stderr,
-        )
-
     # Return cleanup updates
     # In Python, we just set these to None/empty
     # LangGraph will update the state
@@ -188,5 +162,4 @@ def cleanup_level1_memory(state):
         # Store cleanup summary for logging
         "level1_cleanup_summary": cleanup_summary,
     }
-    cleanup.update(_context_monitor_result)
     return cleanup

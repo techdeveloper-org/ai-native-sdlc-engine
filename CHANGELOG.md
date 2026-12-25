@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.11] - 2026-12-25
+
+### Fixed
+- The context management policy and README now say what happens: it is report only. Level 1 line-deduplicates the heads of SRS, README and `CLAUDE.md`, which reach no prompt, and nothing allocates, compacts, summarizes or blocks on context use (#397).
+- No context percentage is recorded any more. It measured an unrelated session folder or the current directory, reading every text file there, and said nothing about Claude's context window. `context_percentage` and `context_threshold_exceeded` are removed from the state and the flow trace (#397).
+- `context_monitor.py`, run by hand without a folder, reads the same sessions root as the pipeline instead of `~/.claude/logs/sessions`, and never falls back to the current directory (#397).
+- The context loader's 70/85/95% messages, measured against a 10 MB memory guard, are removed (#397).
+- `.env.example` no longer offers `MAX_CONTEXT_TOKENS`, which nothing read (#397).
+
 ## [2.7.10] - 2026-12-25
 
 ### Fixed

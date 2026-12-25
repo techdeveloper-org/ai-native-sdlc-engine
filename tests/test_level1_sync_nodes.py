@@ -401,8 +401,7 @@ class TestCleanupLevel1Memory(unittest.TestCase):
     """Tests for cleanup_level1_memory."""
 
     def _run(self, state):
-        with patch.object(_l1_routing, "_load_architecture_script", return_value=None):
-            return cleanup_level1_memory(state)
+        return cleanup_level1_memory(state)
 
     def test_verbose_fields_set_to_none(self):
         """cleanup_level1_memory must null out context_data, srs, readme, claude_md."""

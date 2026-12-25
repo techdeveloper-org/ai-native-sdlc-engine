@@ -222,8 +222,6 @@ CONTEXT_READER_MAPPING = {
     },
     "output_mapping": {
         "context_loaded": "context_loaded",
-        "context_percentage": "context_percentage",
-        "context_threshold_exceeded": "context_threshold_exceeded",
         "context_metadata": "context_metadata",
     },
 }

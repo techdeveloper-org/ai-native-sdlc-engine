@@ -289,11 +289,11 @@ Check line count
 
 #### Integration with Context Management:
 
-This strategy works with `context-management-core`:
-- **Structure caching** leverages intelligent caching feature
+This is advice for the person or agent editing the file. The engine has no
+structure cache, compaction or context cleanup (see
+`context-management-policy.md`):
 - **Targeted reads** reduce context bloat
 - **Smart edits** prevent token waste
-- **Compaction rules** align with context cleanup
 
 **Combined Benefits**:
 - Context stays lean (no 1000-line file in memory)

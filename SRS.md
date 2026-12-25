@@ -1,7 +1,7 @@
 # System Requirements Analysis
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.7.10
+**Version:** 2.7.11
 **Date:** 2026-12-25
 **Author:** AI-Native SDLC Engine Team
 
@@ -1225,3 +1225,4 @@ User Prompt
 | 2026-12-25 | 2.7.8 | Context reading policy matches behaviour (#390) | AC (Updated 2026-12-25): Level 1 SHALL prefer SRS.md and README.md over other matches, SHALL decode cp1252 files without dropping characters, SHALL NOT deduplicate fenced code blocks outside > quotes (including those opened on a list item line), indented code, # or underlined headings or other structural lines, SHALL name the loaded files on stderr (fresh read or cache hit) and in the flow trace; reading before coding is advice. tests/e2e/test_context_reading_policy.py passes. | Done |
 | 2026-12-25 | 2.7.9 | Session management policy matches behaviour (#392) | AC (Updated 2026-12-25): a new session SHALL link to the previous session of the same project across processes, an engine-minted ID SHALL be marked synthetic, the in-engine server SHALL start as a script, and restore, project summary and automatic finalize are not implemented. tests/e2e/test_session_management_policy.py passes. | Done |
 | 2026-12-25 | 2.7.10 | Cost and token budget policy matches behaviour (#394) | AC (Updated 2026-12-25): the policy SHALL state that no spend cap is enforced; the claude CLI provider SHALL send the whole prompt on stdin; the auto-fixer SHALL edit only files its first scan reported, SHALL NOT edit eval/exec or TODO lines, SHALL NOT rewrite a credential without a prior top-level import os, SHALL delete only single-name unused imports, and SHALL record and warn about its outcome, and SHALL keep every byte outside the edited line (#396); the policy SHALL say that the claude CLI bills an ANTHROPIC_API_KEY even with LLM_PROVIDER=claude_cli. tests/e2e/test_cost_budget_policy.py passes. | Done |
+| 2026-12-25 | 2.7.11 | Context management policy matches behaviour (#397) | AC (Updated 2026-12-25): the policy SHALL state that it is report only and that the Level 1 context text reaches no prompt; no context percentage SHALL be recorded in state or the flow trace; the standalone monitor SHALL default to the shared sessions root and SHALL NOT read the current directory. tests/e2e/test_context_management_policy.py passes. | Done |

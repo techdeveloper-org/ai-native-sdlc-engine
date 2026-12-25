@@ -3,7 +3,7 @@
 > **The Universal, Model-Agnostic Zero-Debt SDLC Automation Framework**
 > *Automate the entire software engineering lifecycle — from task planning to merged PR — with continuous technical debt auto-remediation across any AI model, IDE, terminal, or CI/CD pipeline.*
 
-**Version:** 2.7.10 | **Last Updated:** 2026-12-25
+**Version:** 2.7.11 | **Last Updated:** 2026-12-25
 
 [![Version](https://img.shields.io/badge/Version-2.1.1-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-green)](https://python.org)
@@ -109,7 +109,7 @@ flowchart LR
     subgraph P1["PHASE 1: Foundation & Context Sync (Levels 0-1)"]
         direction TB
         S0["<b>Stage 0: Pre-Flight Guard</b><br/>Paths · UTF-8 · Unicode · Recovery<br/><i>(Policies 1-4, 6)</i>"]
-        S1["<b>Stage 1: Context & State Sync</b><br/>Session ID · Context · Compaction<br/><i>(Policies 5, 7-9)</i>"]
+        S1["<b>Stage 1: Context & State Sync</b><br/>Session ID · Context<br/><i>(Policies 5, 7-9)</i>"]
         S0 --> S1
     end
 
@@ -165,7 +165,7 @@ The table below provides a high-level summary of the 11 execution stages, their 
 | Stage & Level | Phase Scope | Governing Policies | Enforced Gates & Exit Invariants |
 |:---|:---|:---|:---|
 | **Stage 0 (Level 0)** | Pre-Flight Sanitization | Policies 1–4, 6 (Path, UTF-8, Unicode, Recovery, Context) | Clean workspace; backslash drive paths and `.py` UTF-8/BOM findings cleared or reported. Policy 6 is advice only and runs in Level 1. |
-| **Stage 1 (Level 1)** | Context & State Sync | Policies 5, 7–9 (History Count, Session, Budget, Compaction) | Session ID resolved, context headroom sized. Policy 8 is guidance only: no spend cap. |
+| **Stage 1 (Level 1)** | Context & State Sync | Policies 5, 7–9 (History Count, Session, Budget, Context) | Session ID resolved. Policy 8 is guidance only: no spend cap. Policy 9 is report only. |
 | **Stage 2 (Level 2, Step 0)** | AST CallGraph Pre-Analysis | Policies 10–14 (CallGraph, CodeGraph, Patterns, Scripts, Decision Engine) | Complete blast radius mapped, circular dependencies flagged, risk score [1–25]. |
 | **Stage 3 (Level 2, Step 1)** | Planning & Model Routing | Policies 15–20 (Plan Mode, Breakdown, Models, Anti-Hallucination, Consultation, Prompt) | **BLOCKING**: Plan approved first, atomic subtasks in `task.md`, zero hallucinated APIs. |
 | **Stage 4 (Level 2, Steps 2-3)** | Workspace & Issue Lifecycle | Policies 21–25 (GitHub Issue, MCP, File Sandboxing, Progress, Failure KB) | **BLOCKING**: GitHub Issue `#N` linked, MCP servers verified, protected files locked. |
@@ -204,9 +204,9 @@ The following sections explain the exact chronological execution order across ea
 | **5** | [`policies/user-preferences-policy.md`](policies/user-preferences-policy.md) | Report only | Counts skill, agent and task-type words in recent session files and records the result; nothing applies it. | `preferences_data` |
 | **7** | [`policies/session-management-policy.md`](policies/session-management-policy.md) | Transformative | Uses the supplied or last session ID (else mints one), records the run in a session folder and links it to the project's previous session. No restore, no ledger; IDs can be shared between runs. | `session_id`, `session.json` |
 | **8** | [`policies/cost-and-token-budget-policy.md`](policies/cost-and-token-budget-policy.md) | Guidance, not enforced | No spend cap or token tracking. The auto-fixer runs at most 2 iterations per Step 4 pass, up to 4 passes. | None |
-| **9** | [`policies/context-management-policy.md`](policies/context-management-policy.md) | Guardrail | Allocates token headroom across 4 tiers; arms auto-compaction and AST deduplication at 75% capacity. | Context budget window |
+| **9** | [`policies/context-management-policy.md`](policies/context-management-policy.md) | Report only | Report only: Level 1 line-deduplicates the SRS/README/CLAUDE.md heads and records the bytes it read (0 on a cache hit); nothing is allocated, compacted or blocked, and Claude Code manages its own context window. | `context_files_loaded`, `context_total_bytes` |
 
-* **Gate Exit Criterion**: Session folder created and context budget allocated.
+* **Gate Exit Criterion**: Session folder created. No context budget is allocated.
 
 #### Stage 2: AST CallGraph Scan & Pre-Analysis (Level 2 Step 0, Steps 10–14)
 * **Chronological Position**: **Step 3 (T = 2)**. Pre-code archaeology phase.
@@ -543,7 +543,7 @@ The engine operates under **47 autonomous governance policies** housed in [`poli
 | Policy & Specification | Core Behavioral Rule | Practical Real-World Example |
 |---|---|---|
 | [`policies/session-management-policy.md`](policies/session-management-policy.md) | Session ID tracking, per-project chaining and per-run records. Terminals are not isolated unless each passes its own ID. | `--session-id=<id>` keeps a run in its own folder; without it the last session ID is reused. |
-| [`policies/context-management-policy.md`](policies/context-management-policy.md) | Context budgeting, token limits, and compaction triggers. | Automatically triggers context summarization when token usage reaches 75% of model capacity. |
+| [`policies/context-management-policy.md`](policies/context-management-policy.md) | Report only: Level 1 line-deduplicates the SRS/README/CLAUDE.md heads and records the bytes it read (0 on a cache hit); nothing is allocated, compacted or blocked, and Claude Code manages its own context window. | A run records that it read `README.md` and `CLAUDE.md`; no text is summarized and no model receives it. |
 | [`policies/metrics-monitoring-policy.md`](policies/metrics-monitoring-policy.md) | Telemetry, Prometheus metric exports, and execution latency tracking. | Exports `pipeline_runs_total` and `step_duration_seconds` to Prometheus on port 9090 for observability dashboards. |
 | [`policies/documentation-update-policy.md`](policies/documentation-update-policy.md) | Step 13 policy mandating synchronized documentation updates after any code modification. | If an API parameter is added to a controller, Step 13 updates OpenAPI specs and `README.md` in the same commit. |
 | [`policies/final-summary-policy.md`](policies/final-summary-policy.md) | Step 14 policy for delivering structured final summaries upon completion. | Prints a structured summary of files changed, tests passed, PR links, and open items at task close. |
