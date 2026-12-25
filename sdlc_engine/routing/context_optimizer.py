@@ -74,13 +74,9 @@ class WorkflowContextOptimizer:
         """Compress context status for Level 1->2 transition.
 
         Full: {"metadata": {...}, "loaded_files": [...], ...}
-        Compressed: {"_schema": "context_status", "essential": {"status": "OK", "pct": 85, ...}}
+        Compressed: {"_schema": "context_status", "essential": {"status": "OK"}}
         """
-        essential = {
-            "status": "OK" if context_data.get("context_loaded") else "PENDING",
-            "usage_pct": context_data.get("context_percentage", 0),
-            "threshold_exceeded": context_data.get("context_threshold_exceeded", False),
-        }
+        essential = {"status": "OK" if context_data.get("context_loaded") else "PENDING"}
 
         return {"_schema": "context_status", "essential": essential, "_memory_key": "level1_context"}
 
@@ -110,11 +106,7 @@ class WorkflowContextOptimizer:
             optimized["level1"] = {
                 "status": state.get("level1_status"),
                 "context": WorkflowContextOptimizer.compress_context_status(
-                    {
-                        "context_loaded": state.get("context_loaded"),
-                        "context_percentage": state.get("context_percentage"),
-                        "context_threshold_exceeded": state.get("context_threshold_exceeded"),
-                    }
+                    {"context_loaded": state.get("context_loaded")}
                 ),
             }
 

@@ -120,8 +120,6 @@ class FlowState(TypedDict, total=False):
     # Context Management
     context_loaded: bool  # Successfully loaded context
     context_files_loaded: List[str]  # Labels of the context files loaded; kept after cleanup
-    context_percentage: float  # Context usage (0-100)
-    context_threshold_exceeded: bool  # True if context > 85% (emergency routing)
     context_error: Optional[str]
     context_metadata: Dict[str, Any]  # Additional context metadata
 
@@ -131,7 +129,7 @@ class FlowState(TypedDict, total=False):
     # Context loader detail fields (Subtasks 3, 5, 6, 7, 8)
     context_skipped_files: Optional[List[str]]  # Files skipped due to size/timeout
     context_load_warnings: Optional[List[str]]  # Warnings from loader
-    context_total_bytes: Optional[int]  # Total bytes loaded into memory
+    context_total_bytes: Optional[int]  # UTF-8 size of the text read from project files; 0 on a cache hit
     context_cache_hit: Optional[bool]  # True if cache was used
     context_cache_age_hours: Optional[float]  # Age of cache entry used
     context_cache_key: Optional[str]  # Cache key (MD5 of project path)

@@ -142,13 +142,10 @@ def convert_flow_state_to_trace(state: FlowState) -> Dict[str, Any]:
                 "policy_output": {
                     "context_loaded": state.get("context_loaded", False),
                     "files_loaded": state.get("context_files_loaded") or [],
-                    "context_percentage": state.get("context_percentage", 0),
                     "complexity_score": state.get("complexity_score", 0),
                 },
                 "decision": "Level 1 completed - {}".format(state.get("level1_status")),
                 "passed_to_next": {
-                    "context_pct": state.get("context_percentage", 0),
-                    "context_threshold_exceeded": state.get("context_threshold_exceeded", False),
                 },
             }
         )
@@ -278,17 +275,13 @@ def convert_flow_state_to_trace(state: FlowState) -> Dict[str, Any]:
             "session_id": session_id,
             "task_type": state.get("step1_task_type", "General Task"),
             "complexity": state.get("step1_complexity", 5),
-            "context_pct": state.get("context_percentage", 0),
             "standards_active": state.get("standards_count", 0),
             "model_selected": state.get("step1_model", "haiku"),
             "plan_required": False,
             "issue_id": state.get("step2_issue_id", ""),
             "branch_name": state.get("step3_branch_name", ""),
             "proceed": state.get("final_status") != "BLOCKED",
-            "summary": "Status={} Context={:.1f}%".format(
-                state.get("final_status"),
-                (state.get("context_percentage") or 0),
-            ),
+            "summary": "Status={}".format(state.get("final_status")),
         },
         "work_started": state.get("final_status") != "BLOCKED",
         "status": state.get("final_status", "UNKNOWN"),
@@ -342,14 +335,12 @@ def print_flow_checkpoint(state: FlowState, verbose: bool = False) -> None:
     """
     status = state.get("final_status", "UNKNOWN")
     session_id = state.get("session_id", "SESSION-UNKNOWN")
-    context_pct = state.get("context_percentage", 0)
     model = state.get("step1_model", "complex_reasoning")
     synthesized_prompt = state.get("synthesized_prompt", "")
 
     print("\n[FLOW CHECKPOINT]")
     print("  Status: {}".format(status))
     print("  Session: {}".format(session_id))
-    print("  Context: {:.1f}%".format(context_pct))
     print("  Model: {}".format(model))
 
     if synthesized_prompt:

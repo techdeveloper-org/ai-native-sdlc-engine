@@ -158,7 +158,6 @@ def optimize_context_after_level1(state: FlowState) -> dict:
     # Store full level 1 output
     level1_output = {
         StepKeys.CONTEXT_LOADED: state.get(StepKeys.CONTEXT_LOADED),
-        StepKeys.CONTEXT_PERCENTAGE: state.get(StepKeys.CONTEXT_PERCENTAGE),
         StepKeys.SESSION_CHAIN_LOADED: state.get(StepKeys.SESSION_CHAIN_LOADED),
         StepKeys.PATTERNS_DETECTED: state.get(StepKeys.PATTERNS_DETECTED, []),
         StepKeys.PREFERENCES_DATA: state.get(StepKeys.PREFERENCES_DATA, {}),

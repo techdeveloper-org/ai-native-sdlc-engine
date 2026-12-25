@@ -56,11 +56,6 @@ CONTEXT_TIMEOUT_TOTAL = 120
 MAX_FILE_SIZE = 1_000_000  # 1 MB: files bigger than this are streamed
 MAX_TOTAL_SIZE = 10_000_000  # 10 MB total loaded bytes across all files
 
-# Context usage thresholds (per context-management-policy.md)
-CONTEXT_THRESHOLD_WARNING = 0.70  # 70% - log warning
-CONTEXT_THRESHOLD_HIGH = 0.85  # 85% - log high warning, consider streaming
-CONTEXT_THRESHOLD_EMERGENCY = 0.95  # 95% - stop loading, trigger cleanup
-
 # Streaming: of files this large only the head is read, to avoid OOM
 STREAMING_THRESHOLD = 1_000_000  # 1 MB
 
@@ -391,32 +386,6 @@ def node_context_loader(state):
                 context_data["files_loaded"].append(label)
                 loaded_bytes = len(content.encode("utf-8", errors="ignore"))
                 total_loaded_bytes += loaded_bytes
-
-                # --- Context threshold monitoring (per policy) ---
-                usage_ratio = total_loaded_bytes / MAX_TOTAL_SIZE if MAX_TOTAL_SIZE > 0 else 0
-                if usage_ratio >= CONTEXT_THRESHOLD_EMERGENCY:
-                    msg = "EMERGENCY: Context usage at {:.0f}% ({} / {} bytes) - stopping further loads".format(
-                        usage_ratio * 100, total_loaded_bytes, MAX_TOTAL_SIZE
-                    )
-                    print("[CONTEXT LOADER] " + msg, file=sys.stderr)
-                    load_warnings.append(msg)
-                    break
-                elif usage_ratio >= CONTEXT_THRESHOLD_HIGH:
-                    msg = (
-                        "HIGH: Context usage at {:.0f}% ({} / {} bytes)"
-                        " - switching to streaming for remaining files".format(
-                            usage_ratio * 100, total_loaded_bytes, MAX_TOTAL_SIZE
-                        )
-                    )
-                    print("[CONTEXT LOADER] WARNING: " + msg, file=sys.stderr)
-                    load_warnings.append(msg)
-                elif usage_ratio >= CONTEXT_THRESHOLD_WARNING:
-                    print(
-                        "[CONTEXT LOADER] Context usage at {:.0f}% ({} / {} bytes)".format(
-                            usage_ratio * 100, total_loaded_bytes, MAX_TOTAL_SIZE
-                        ),
-                        file=sys.stderr,
-                    )
 
                 print(
                     "[CONTEXT LOADER] Loaded {} ({} bytes on disk, {} bytes in memory{})".format(

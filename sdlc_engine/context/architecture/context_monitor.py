@@ -1,16 +1,15 @@
 # -*- coding: utf-8 -*-
 """
-context_monitor.py - Level 1 Sync System: Context Window Usage Monitor
+context_monitor.py - Character count of the text files in a session folder
 
-Estimates current context window usage from session data and tracks
-context percentage across a conversation. Provides threshold-based
-recommendations aligned with the context-management-policy.
-
-Policy Reference: policies/01-sync-system/context-management/context-management-policy.md
+A standalone command line tool. It divides the characters of the text files
+directly inside one folder by four and compares that with a fixed 180,000 token
+figure. It does not measure Claude's context window, no pipeline node calls it,
+and nothing acts on its zone or recommendation.
 
 Usage:
-    python context_monitor.py                     # Estimate context from default session dir
-    python context_monitor.py <session_dir>       # Estimate context from specific dir
+    python context_monitor.py                     # Newest folder under the sessions root
+    python context_monitor.py <session_dir>       # A given folder
     python context_monitor.py --json              # Output as JSON
 
 Import usage:
@@ -26,8 +25,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "hooks"))
+from session_context import get_sessions_root  # noqa: E402
+
 # ============================================================================
-# CONSTANTS (from context-management-policy.md)
+# CONSTANTS
 # ============================================================================
 
 # Approximate tokens per character for plain text (English, UTF-8)
@@ -64,7 +66,7 @@ def estimate_context_usage(
 
     Args:
         session_dir: Path to the session directory to analyse.
-                     Defaults to ~/.claude/logs/sessions/ (most recent session).
+                     Defaults to the newest folder under the sessions root.
 
     Returns:
         A dict with keys:
@@ -112,12 +114,16 @@ def estimate_context_usage(
 
 
 def _resolve_session_dir(session_dir: Optional[Path]) -> Path:
-    """Return the session directory to analyse, falling back to defaults."""
+    """Return the folder to analyse.
+
+    Without an argument this is the newest folder under the sessions root the
+    hooks and the pipeline share, or the root itself when it holds none. The
+    current directory is never used; a missing root reads as no files.
+    """
     if session_dir is not None:
         return Path(session_dir)
 
-    # Default 1: most recent session inside ~/.claude/logs/sessions/
-    sessions_root = Path.home() / ".claude" / "logs" / "sessions"
+    sessions_root = get_sessions_root()
     if sessions_root.exists():
         subdirs = sorted(
             (d for d in sessions_root.iterdir() if d.is_dir()),
@@ -126,13 +132,7 @@ def _resolve_session_dir(session_dir: Optional[Path]) -> Path:
         )
         if subdirs:
             return subdirs[0]
-
-    # Default 2: the sessions root itself
-    if sessions_root.exists():
-        return sessions_root
-
-    # Default 3: current working directory
-    return Path.cwd()
+    return sessions_root
 
 
 def _read_session_files(directory: Path) -> Dict[str, str]:
@@ -217,14 +217,14 @@ def track_context_over_sessions(
 
     Args:
         sessions_root: Root directory containing session subdirectories.
-                       Defaults to ~/.claude/logs/sessions/.
+                       Defaults to the shared sessions root.
         last_n: How many recent sessions to include.
 
     Returns:
         List of estimate dicts, ordered from oldest to newest.
     """
     if sessions_root is None:
-        sessions_root = Path.home() / ".claude" / "logs" / "sessions"
+        sessions_root = get_sessions_root()
 
     sessions_root = Path(sessions_root)
     if not sessions_root.exists():
@@ -277,7 +277,7 @@ def _print_human(info: Dict[str, Any]) -> None:
 
 def main() -> int:
     """CLI entry point for context_monitor.py."""
-    parser = argparse.ArgumentParser(description="Estimate Claude context window usage from session data.")
+    parser = argparse.ArgumentParser(description="Estimate the token size of the text files in a session folder.")
     parser.add_argument(
         "session_dir",
         nargs="?",

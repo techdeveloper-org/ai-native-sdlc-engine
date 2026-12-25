@@ -50,7 +50,7 @@ All scripts that existed in the original v1.0.0 policy (65 total) but are no lon
 | Original Functional Area | Migrated To (langgraph_engine/) |
 |--------------------------|----------------------------------------|
 | Session management (session-loader, session-state, auto-save, archive) | `session_manager.py`, `checkpoint_manager.py`, `backup_manager.py` |
-| Context management (context-monitor, context-pruner) | `context_cache.py`, `context_deduplicator.py`, `token_manager.py` |
+| Context management (context-monitor, context-pruner) | `context_cache.py`, `context_deduplicator.py` (nothing prunes context) |
 | User preferences (load-preferences, preference-detector) | `skill_selection_criteria.py`, `patterns.py` |
 | Pattern detection (detect-patterns, apply-patterns) | `patterns.py`, `skill_selection_criteria.py` |
 | Model selection (model-auto-selector, intelligent-model-selector) | `version_selector.py` |

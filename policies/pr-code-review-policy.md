@@ -310,9 +310,7 @@ Uses `gh pr comment` instead of `gh pr review --approve` to avoid branch protect
    - Populates flow-trace.json (used by smart review)
 
 4. **Context Management Policy (1.1)**
-   - Monitors context usage
-   - Provides session summary data
-   - Ensures session data available for review
+   - Report only: monitors no context usage and provides no data to the review
 
 5. **Recommendations Policy (3.8)**
    - Provides pattern recommendations
@@ -342,8 +340,6 @@ Task Breakdown (3.1) → Detects tech_stack, task_description
 Skill Selection (3.5) → Detects skills, populates flow-trace.json
     ↓
 Session Summary → Stores task context
-    ↓
-Context Management (1.1) → Maintains session data
     ↓
 [USER WORK HAPPENS]
     ↓
