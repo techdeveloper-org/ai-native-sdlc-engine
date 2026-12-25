@@ -25,7 +25,7 @@ from sdlc_engine.security.encoding_scan import UTF8_BOM, safe_rewrite, scan_file
 from sdlc_engine.security.path_scan import is_advisory_file
 from sdlc_engine.security.scan_utils import is_within
 from sdlc_engine.session.backup_manager import BackupManager, is_safe_session_id
-from sdlc_engine.shared.logging.error_logger import ErrorLogger
+from sdlc_engine.shared.logging.error_logger import ErrorLogger, open_error_logger
 
 from .preflight_merge import MAX_PREFLIGHT_ATTEMPTS
 
@@ -267,11 +267,16 @@ def ask_preflight_guard_fix(state: FlowState) -> dict:
     - "auto-fix": Attempt to fix issues, retry (max 3 times)
     - "skip": Continue anyway (not recommended)
 
-    IMPORTANT: After 3 attempts, automatically continues to Level 1 with warnings,
-    regardless of check status. This prevents infinite retry loops.
+    After 3 attempts no further fix is run and the run leaves the retry loop;
+    the escalation gate after it can still block the run in strict mode.
 
-    IMPORTANT: When running in hook context (no stdin), automatically defaults
-    to "auto-fix" for a seamless experience without hanging.
+    Without a terminal "auto-fix" is selected without asking. At the prompt an
+    unrecognised answer, end of input or a read error also selects "auto-fix",
+    which rewrites files, and prints a warning to stderr.
+
+    ``KeyboardInterrupt`` gets the same fallback, but only reaches this function
+    when the graph runs without the CLI's SIGINT handler. Through the CLI,
+    Ctrl-C is handled by that handler and is never an answer.
 
     Args:
         state: FlowState with failed checks
@@ -284,7 +289,7 @@ def ask_preflight_guard_fix(state: FlowState) -> dict:
     if attempt > MAX_PREFLIGHT_ATTEMPTS:
         session_id = state.get("session_id")
         log_base_dir = state.get("log_base_dir") or state.get("backup_base_dir")
-        logger = ErrorLogger(session_id, log_base_dir=log_base_dir) if session_id else None
+        logger = open_error_logger(session_id, log_base_dir)
 
         _logger.error(
             "[LEVEL 0 (PRE-FLIGHT SANITY GUARD)] FATAL: MAX ATTEMPTS REACHED (%d/%d)",
@@ -386,26 +391,28 @@ def ask_preflight_guard_fix(state: FlowState) -> dict:
     message += "\n\nOPTIONS:\n"
     message += "  1. auto-fix   -> Attempt repair + retry\n"
     message += "  2. skip       -> Continue anyway (NOT RECOMMENDED)\n"
+    message += "Any other answer or end of input selects auto-fix, which rewrites files.\n"
 
     user_choice = "auto-fix"
     if sys.stdin.isatty() and sys.stdout.isatty():
         sys.stdout.write(message + "\n")
+        defaulted = None
         try:
-            user_choice = input("\nYour choice [auto-fix/skip]: ").strip().lower()
+            user_choice = input("\nYour choice [auto-fix/skip] (anything else selects auto-fix): ").strip().lower()
         except (EOFError, KeyboardInterrupt):
-            _logger.info("Terminal input interrupted, falling back to auto-fix")
-            user_choice = "auto-fix"
+            defaulted = "Input was interrupted"
         except Exception as e:
-            _logger.warning("Could not read input from terminal (%s), falling back to auto-fix", e)
+            defaulted = f"Input could not be read ({e})"
+        else:
+            if user_choice not in ("auto-fix", "skip"):
+                defaulted = "Answer not recognised"
+        if defaulted:
             user_choice = "auto-fix"
+            print(f"[LEVEL 0] WARNING: {defaulted}; selecting auto-fix, which rewrites files", file=sys.stderr)
     else:
         _logger.info(
             "[LEVEL 0 (PRE-FLIGHT SANITY GUARD)] Running in non-interactive / hook context; auto-defaulting to auto-fix"
         )
-        user_choice = "auto-fix"
-
-    if user_choice not in ["auto-fix", "skip"]:
-        user_choice = "auto-fix"
 
     return {
         "preflight_user_choice": user_choice,

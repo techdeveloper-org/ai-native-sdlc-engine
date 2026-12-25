@@ -16,7 +16,7 @@ import time
 from sdlc_engine.shared.run_mode import is_read_only
 from sdlc_engine.routing.flow_state import FlowState
 from sdlc_engine.routing.step_keys import MAX_PREFLIGHT_ATTEMPTS  # noqa: F401
-from sdlc_engine.shared.logging.error_logger import ErrorLogger
+from sdlc_engine.shared.logging.error_logger import open_error_logger
 from sdlc_engine.shared.logging.step_logger import write_level_log
 
 _logger = logging.getLogger(__name__)
@@ -46,7 +46,7 @@ def preflight_guard_merge_node(state: FlowState) -> dict:
     _step_start = time.time()
     session_id = state.get("session_id")
     log_base_dir = state.get("log_base_dir") or state.get("backup_base_dir")
-    logger = ErrorLogger(session_id, log_base_dir=log_base_dir) if session_id else None
+    logger = open_error_logger(session_id, log_base_dir)
 
     _logger.debug("[L0 MERGE] state['project_root'] at entry: '%s'", state.get("project_root", "MISSING"))
 

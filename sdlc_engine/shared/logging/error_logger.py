@@ -362,6 +362,28 @@ class ErrorLogger:
         log_method(line)
 
 
+def open_error_logger(session_id: Optional[str], log_base_dir: Optional[str] = None) -> Optional[ErrorLogger]:
+    """Open the session error logger, or warn and do without it.
+
+    A log folder that cannot be created must not stop a Level 0 check.
+
+    Args:
+        session_id: Session identifier; no logger is opened without one.
+        log_base_dir: Base directory for logs, or None for the default.
+
+    Returns:
+        Optional[ErrorLogger]: The logger, or None when there is no session or
+            the log folder cannot be created.
+    """
+    if not session_id:
+        return None
+    try:
+        return ErrorLogger(session_id, log_base_dir=log_base_dir)
+    except OSError as error:
+        _LOG.warning(f"Session log folder is unavailable, continuing without the session log: {error}")
+        return None
+
+
 def create_logger(session_id: str) -> ErrorLogger:
     """Create a new error logger instance.
 

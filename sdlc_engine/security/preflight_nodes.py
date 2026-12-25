@@ -19,7 +19,7 @@ from sdlc_engine.routing.flow_state import FlowState
 from sdlc_engine.security.encoding_scan import scan_project_encodings
 from sdlc_engine.security.scan_utils import DEFAULT_SCAN_CAP, VENDOR_DIR_NAMES, iter_project_py_files
 from sdlc_engine.security.unicode_scan import scan_bytes
-from sdlc_engine.shared.logging.error_logger import ErrorLogger
+from sdlc_engine.shared.logging.error_logger import open_error_logger
 from sdlc_engine.shared.logging.step_logger import write_level_log
 
 _logger = logging.getLogger(__name__)
@@ -127,7 +127,7 @@ def node_unicode_fix(state: FlowState) -> dict:
     _step_start = time.time()
     session_id = state.get("session_id")
     log_base_dir = state.get("log_base_dir") or state.get("backup_base_dir") or state.get("log_dir")
-    logger = ErrorLogger(session_id, log_base_dir=log_base_dir) if session_id else None
+    logger = open_error_logger(session_id, log_base_dir)
 
     _logger.debug("[L0 UNICODE FIX] state['project_root'] at entry: '%s'", state.get("project_root", "MISSING"))
     updates = {}
@@ -209,7 +209,7 @@ def node_encoding_validation(state: FlowState) -> dict:
     _step_start = time.time()
     session_id = state.get("session_id")
     log_base_dir = state.get("log_base_dir") or state.get("backup_base_dir") or state.get("log_dir")
-    logger = ErrorLogger(session_id, log_base_dir=log_base_dir) if session_id else None
+    logger = open_error_logger(session_id, log_base_dir)
     updates = {}
     try:
         project_root = Path(state.get("project_root", "."))
@@ -297,7 +297,7 @@ def node_windows_path_check(state: FlowState) -> dict:
     _step_start = time.time()
     session_id = state.get("session_id")
     log_base_dir = state.get("log_base_dir") or state.get("backup_base_dir") or state.get("log_dir")
-    logger = ErrorLogger(session_id, log_base_dir=log_base_dir) if session_id else None
+    logger = open_error_logger(session_id, log_base_dir)
     updates = {}
     try:
         project_root = Path(state.get("project_root", "."))
