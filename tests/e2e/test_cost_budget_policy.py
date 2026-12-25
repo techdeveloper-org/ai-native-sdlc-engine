@@ -25,7 +25,7 @@ import json, os, sys
 
 prompt = sys.stdin.buffer.read().decode("utf-8")
 with open(os.environ["FAKE_CALLS"], "a", encoding="utf-8") as handle:
-    handle.write(json.dumps({"argv": sys.argv[1:], "stdin": prompt}) + chr(10))
+    handle.write(json.dumps({"argv": sys.argv[1:], "stdin": prompt, "api_key": "ANTHROPIC_API_KEY" in os.environ}) + chr(10))
 for name in os.environ["FAKE_FILES"].split(","):
     print("File: " + name)
 print("done")
@@ -34,6 +34,10 @@ print("done")
 _LAUNCHER = """
 import json, logging, os, sys
 from pathlib import Path
+
+from sdlc_engine.shared.config.config_loader import load_workflow_config
+
+load_workflow_config()
 
 from sdlc_engine.pipeline import orchestrator
 
@@ -100,16 +104,19 @@ def _left(path: Path) -> int:
 
 
 def _run(
-    tmp_path: Path, files: dict, review: str = "real", template: str = "Plan the task.\n", reported: tuple = ("app.py",)
+    tmp_path: Path, files: dict, review: str = "real", template: str = "Plan the task.\n", reported: tuple = ("app.py",), extra: dict = None,
+    config: dict = None
 ) -> tuple:
     """Run the full-mode graph on a fresh project, from a folder outside it.
 
     Args:
         tmp_path: Temporary directory.
-        files: Source text by file name.
+        files: Source text or bytes by file name.
         review: ``fail`` to make every step 5 review fail.
         template: Body of the orchestration template.
         reported: Files the fake claude says it modified.
+        extra: Environment variables added to the run.
+        config: Engine JSON config written under the run's home folder.
 
     Returns:
         tuple: Project folder, graph report and fake claude calls.
@@ -118,7 +125,13 @@ def _run(
     for folder in (project, home, library, tools):
         folder.mkdir()
     for name, text in files.items():
-        (project / name).write_text(text, encoding="utf-8")
+        if isinstance(text, bytes):
+            (project / name).write_bytes(text)
+        else:
+            (project / name).write_text(text, encoding="utf-8")
+    if config:
+        (home / ".sdlc").mkdir()
+        (home / ".sdlc" / "config.json").write_text(json.dumps(config), encoding="utf-8")
     (library / "ORCHESTRATION_TEMPLATE.md").write_text("# Template\n\n" + template + _END + "\n", encoding="utf-8")
     (library / "VERSION").write_text("1.0.0\n", encoding="utf-8")
     fake = tools / "fake_claude.py"
@@ -145,6 +158,7 @@ def _run(
         FAKE_CALLS=str(tmp_path / "calls.jsonl"),
         FAKE_FILES=",".join(reported),
     )
+    env.update(extra or {})
     subprocess.run(["git", "init", "-q"], cwd=project, env=env, check=True)
     out = tmp_path / "report.json"
     done = subprocess.run(
@@ -300,3 +314,54 @@ def test_credential_and_lone_imports_are_fixed_and_the_modules_still_run(tmp_pat
         assert _runs(project / name) == "", name
     assert report["kept"]["files_changed"] == sorted(files)
     assert report["kept"]["findings_remaining"] == 0
+
+
+_STAND_IN = "placeholder-not-a-key"
+
+
+@pytest.mark.parametrize(
+    "given,billed",
+    [
+        ({}, False),
+        ({"extra": {"ANTHROPIC_API_KEY": _STAND_IN}}, True),
+        ({"config": {"anthropic": {"api_key": _STAND_IN}}}, True),
+    ],
+    ids=["no-key", "key-in-environment", "key-in-config-file"],
+)
+def test_claude_cli_only_still_hands_an_api_key_to_claude(tmp_path: Path, given: dict, billed: bool) -> None:
+    """``LLM_PROVIDER=claude_cli`` passes a configured key to the CLI, and the policy says to unset it."""
+    _, _, calls = _run(tmp_path, {"app.py": "x = 1\n"}, **given)
+
+    assert calls
+    assert {call["api_key"] for call in calls} == {billed}
+    policy = (_ROOT / "policies" / "cost-and-token-budget-policy.md").read_text(encoding="utf-8")
+    spend = " ".join(policy.split("## 3.")[1].split("## 4.")[0].split())
+    if billed:
+        assert "`ANTHROPIC_API_KEY` must also be unset" in spend
+        assert "`anthropic.api_key`" in spend
+
+
+_HEADER = b"# -*- coding: cp1252 -*-\r\n"
+
+
+def test_auto_fix_keeps_cp1252_bytes_and_line_endings(tmp_path: Path) -> None:
+    """Only the fixed text changes in a CRLF cp1252 module and in an LF module."""
+    legacy = _HEADER + b'name = "caf\xe9"\r\ntry:\r\n    pass\r\nexcept:  # \xe9\r\n    pass\r\n'
+    unix = b"try:\n    pass\nexcept:\n    pass\n"
+    files = {"legacy.py": legacy, "unix.py": unix}
+    project, report, _ = _run(tmp_path, files, reported=tuple(files))
+
+    for name, source in files.items():
+        assert (project / name).read_bytes() == source.replace(b"except:", b"except Exception:"), name
+        assert (project / (name + ".bak")).read_bytes() == source, name
+        assert _runs(project / name) == "", name
+    assert report["kept"]["findings_remaining"] == 0
+
+
+def test_cp1252_module_with_nothing_to_fix_is_left_byte_for_byte(tmp_path: Path) -> None:
+    """A clean cp1252 module is not rewritten and gets no backup."""
+    source = _HEADER + b'name = "caf\xe9"\r\n'
+    project, _, _ = _run(tmp_path, {"app.py": source})
+
+    assert (project / "app.py").read_bytes() == source
+    assert not (project / "app.py.bak").exists()

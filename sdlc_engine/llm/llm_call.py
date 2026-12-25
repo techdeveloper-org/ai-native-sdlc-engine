@@ -11,7 +11,7 @@ Providers:
   1. gemini      - Google Gemini API (needs GEMINI_API_KEY or GOOGLE_API_KEY)
   2. anthropic   - Anthropic API direct (needs ANTHROPIC_API_KEY)
   3. openai      - OpenAI API direct (needs OPENAI_API_KEY)
-  4. claude_cli  - Claude Code CLI (uses your Anthropic subscription)
+  4. claude_cli  - Claude Code CLI (bills its own credential; an API key beats a subscription)
   5. ollama      - Local Ollama daemon (zero-cost, runs on OLLAMA_HOST)
 
 Configuration (env vars):
@@ -167,7 +167,12 @@ class LLMProvider(ABC):
 
 
 class ClaudeCLIProvider(LLMProvider):
-    """Claude Code CLI provider (uses user's Anthropic subscription)."""
+    """Claude Code CLI provider.
+
+    The CLI inherits this process's environment and bills whichever credential it
+    picks: with ``ANTHROPIC_API_KEY`` set, ``claude -p`` uses that key rather than
+    a subscription.
+    """
 
     MODEL_MAP = {
         "fast": "haiku",

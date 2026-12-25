@@ -32,9 +32,21 @@ its step names follow the old pipeline numbering. Its hard error is never raised
 
 `LLM_PROVIDER` defaults to `auto`. Each call then tries, in this order, every provider
 that is configured: `gemini`, `anthropic`, `openai`, `claude_cli`, `ollama`. The first
-three are paid APIs and are used before the `claude` CLI, with **no spend cap**. Set
-`LLM_PROVIDER=claude_cli` (with `LLM_FALLBACK` unset) to keep pipeline LLM calls off them.
-The faithfulness check of the quality gate runs the `claude` CLI directly.
+three are paid APIs and are used before the `claude` CLI, with **no spend cap**.
+`LLM_PROVIDER=claude_cli` (with `LLM_FALLBACK` unset) stops the engine calling those APIs
+itself. The faithfulness check of the quality gate runs the `claude` CLI directly.
+
+**That setting alone does not keep you off paid billing.** The engine passes its
+environment to `claude -p`, and the CLI bills whichever credential it picks. When
+`ANTHROPIC_API_KEY` is set (the same variable that turns on the `anthropic` provider),
+`claude -p` always uses it instead of your subscription, so every call is billed to the
+paid Anthropic API, with no cap
+([environment variables](https://code.claude.com/docs/en/env-vars)). To use a
+subscription, `ANTHROPIC_API_KEY` must also be unset. Remove `anthropic.api_key` from the
+engine's JSON config file too: the command-line entry points copy it into that variable
+when the variable is absent. `ANTHROPIC_AUTH_TOKEN`, an `apiKeyHelper` setting, the
+Bedrock, Vertex and Foundry variables and a Console login also take the CLI off the
+subscription ([authentication](https://code.claude.com/docs/en/authentication)).
 
 USD caps, the price gap between input and output tokens, and prompt-cache discounts
 apply only to API billing, which needs billed usage data. The engine records none; the
@@ -65,6 +77,8 @@ The fixer runs after every Step 4 pass that reports modified files (not in a dry
     the variable, and the old secret stays in the `.bak` file and in git history.
 - Everything else is reported and never edited, including `eval`, `exec`, TODO comments,
   a credential with no `import os` above it, and an import of several names on one line.
+- The rest of an edited file is kept byte for byte, including line endings and text
+  that is not UTF-8.
 - It only rescans the files named by its first scan, so it does not go on to edit other
   files in the project.
 - **Limit:** at most 2 iterations per Step 4 pass (up to 10 findings each). A failing

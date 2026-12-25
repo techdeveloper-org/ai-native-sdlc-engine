@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - The cost and token budget policy and README now say what happens: there are no spend caps, warnings, budget env vars, cost circuit breaker, turn cap or cost-based model routing, and `LLM_PROVIDER=auto` uses configured paid APIs before the `claude` CLI with no cap (#394).
+- The policy and README say that `LLM_PROVIDER=claude_cli` alone does not avoid paid billing: the `claude` CLI is handed `ANTHROPIC_API_KEY`, from the environment or the engine's config file, and bills it (#394).
+- The auto-fixer keeps every byte outside the line it edits. Before, a byte that was not UTF-8 was replaced and LF line endings became CRLF on Windows (#396).
 - The `claude_cli` provider sends the whole prompt on stdin instead of cutting it at 10,000 characters and passing it as an argument. Large prompts now use correspondingly more of your quota (#394).
 - Step 4 sends the orchestration prompt once when the system prompt and user message are identical (#394).
 - The auto-fixer only rescans the files its first scan reported, reads them from the project folder whatever the current directory, no longer edits `eval`/`exec` lines, and warns which files it rewrote and which still have findings (#394).

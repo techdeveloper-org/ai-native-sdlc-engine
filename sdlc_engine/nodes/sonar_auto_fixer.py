@@ -308,8 +308,9 @@ def generate_fix_instruction(
     severity = str(finding.get("severity", "UNKNOWN"))
     finding_type = str(finding.get("type", "UNKNOWN"))
 
-    source = source_context or _read_source(file_path)
-    lines = source.splitlines()
+    raw = source_context or _read_source(file_path)
+    source = _printable(raw)
+    lines = raw.splitlines()
     source_line = lines[line_no - 1] if 0 < line_no <= len(lines) else ""
 
     rule_lower = rule.lower()
@@ -470,7 +471,8 @@ def apply_template_fix(
 
     Only for fix_type="auto" fixes.  Creates a .bak backup before editing.
     Verifies the file parses correctly after the edit; restores from backup
-    if ast.parse fails.
+    if ast.parse fails. Bytes outside the edited line, including line endings
+    and bytes that are not UTF-8, are written back unchanged.
 
     Args:
         file_path: Absolute or relative path to the file to modify.
@@ -509,7 +511,7 @@ def apply_template_fix(
 
     # Read original content
     try:
-        original_text = p.read_text(encoding="utf-8", errors="replace")
+        original_text = p.read_bytes().decode("utf-8", errors="surrogateescape")
     except Exception as exc:
         result["error"] = f"could not read file: {exc}"
         return result
@@ -552,7 +554,7 @@ def apply_template_fix(
     # Verify parse (Python files only)
     if p.suffix == ".py":
         try:
-            ast.parse(new_text, filename=str(p))
+            ast.parse(_printable(new_text), filename=str(p))
         except SyntaxError as exc:
             # Restore from backup
             try:
@@ -564,7 +566,7 @@ def apply_template_fix(
 
     # Write new content
     try:
-        p.write_text(new_text, encoding="utf-8")
+        p.write_bytes(new_text.encode("utf-8", errors="surrogateescape"))
         result["applied"] = True
     except Exception as exc:
         # Attempt to restore from backup
@@ -850,14 +852,29 @@ def get_fix_summary(fix_result: Dict[str, Any]) -> str:
 
 
 def _read_source(file_path: str) -> str:
-    """Read a whole source file.  Returns empty string on error."""
+    """Read a whole source file, keeping non-UTF-8 bytes as surrogates.
+
+    Returns empty string on error.
+    """
     if not file_path:
         return ""
     try:
-        return Path(file_path).read_text(encoding="utf-8", errors="replace")
+        return Path(file_path).read_text(encoding="utf-8", errors="surrogateescape")
     except OSError as exc:
         logger.debug("Could not read %s: %s", file_path, exc)
     return ""
+
+
+def _printable(text: str) -> str:
+    """Replace surrogate-escaped bytes so the text can be parsed.
+
+    Args:
+        text: Source decoded with ``errors="surrogateescape"``.
+
+    Returns:
+        The same lines, with U+FFFD where a byte was not UTF-8.
+    """
+    return text.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="replace")
 
 
 def _extract_var_name(source_line: str) -> str:
