@@ -31,7 +31,11 @@ MIN_SAVINGS_RATIO = 0.20  # 20%
 # Shorter lines are structure (list markers, labels, rules) and are never removed
 MIN_DEDUP_LINE_CHARS = 16
 
-_FENCE = re.compile(r"`{3,}|~{3,}")
+# A backtick run with another backtick later on the line is inline code, not a fence
+_FENCE = re.compile(r"`{3,}(?![^`]*`)|~{3,}")
+
+# A fence may open on the first line of a list item, as in "1. ```bash"
+_LIST_MARKERS = re.compile(r"(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*")
 
 # A line under (or over) a heading: = or - of any length, or one other
 # punctuation character repeated, as reStructuredText allows
@@ -122,15 +126,36 @@ def deduplicate_context(contexts: dict) -> dict:
 # ============================================================================
 
 
+def _opening_fence(line: str) -> Tuple[str, int]:
+    """Find the code fence a line opens, after any list markers.
+
+    Args:
+        line: One line of a document.
+
+    Returns:
+        (fence characters, column they start at), or ("", 0) when the line
+        opens no fence.
+    """
+    stripped = line.strip()
+    start = _LIST_MARKERS.match(stripped).end()
+    opening = _FENCE.match(stripped, start)
+    if not opening:
+        return "", 0
+    return opening.group(0), len(line) - len(line.lstrip()) + start
+
+
 def _protected_lines(lines: List[str]) -> List[bool]:
     """Mark the lines deduplication must neither remove nor count as seen.
 
-    Protected are fenced code blocks with their fences, indented code, headings
+    Protected are fenced code blocks with their fences (also when the fence
+    opens on a list item line), indented code, headings
     that start with # or are underlined, table rows that start with | and lines
     shorter than MIN_DEDUP_LINE_CHARS. An underlined heading covers the
     underline and every line above it up to a blank line or a fence, because
-    Markdown lets such a heading wrap. A fence left open, as when the text was
-    cut at a character cap, protects the rest of the text.
+    Markdown lets such a heading wrap. A fence is closed only by a fence line
+    indented at most three columns more than the one that opened it. A fence
+    left open, as when the text was cut at a character cap, protects the rest
+    of the text.
 
     Args:
         lines: Lines of one document.
@@ -140,22 +165,23 @@ def _protected_lines(lines: List[str]) -> List[bool]:
     """
     flags: List[bool] = []
     fence = ""
+    column = 0
     for line in lines:
         stripped = line.strip()
         if fence:
             flags.append(True)
-            if stripped.startswith(fence) and not stripped.strip(fence[0]):
+            indent = len(line) - len(line.lstrip())
+            if indent <= column + 3 and stripped.startswith(fence) and not stripped.strip(fence[0]):
                 fence = ""
             continue
-        underline = _UNDERLINE.fullmatch(stripped)
+        underline = not stripped.startswith("```") and _UNDERLINE.fullmatch(stripped)
         if underline:
             above = len(flags) - 1
-            while above >= 0 and lines[above].strip() and not _FENCE.match(lines[above].strip()):
+            while above >= 0 and lines[above].strip() and not _opening_fence(lines[above])[0]:
                 flags[above] = True
                 above -= 1
-        opening = _FENCE.match(stripped)
-        if opening:
-            fence = opening.group(0)
+        fence, column = _opening_fence(line)
+        if fence:
             flags.append(True)
             continue
         flags.append(

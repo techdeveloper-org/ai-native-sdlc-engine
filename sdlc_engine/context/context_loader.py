@@ -4,6 +4,7 @@ Canonical location: langgraph_engine/context_sync/context_loader.py
 Windows-safe: ASCII only, no Unicode characters.
 """
 
+import codecs
 import json
 import sys
 from pathlib import Path
@@ -70,8 +71,10 @@ MAX_CONTENT_CHARS = 5000
 def _read_text(file_path, max_chars=-1):
     """Read a context file as UTF-8, or as cp1252 when it is not valid UTF-8.
 
-    The fallback replaces the few bytes cp1252 leaves undefined, so no character
-    is dropped without a trace.
+    A UTF-8 byte order mark is dropped, so a first-line heading or fence is seen
+    as one. A file that starts with the mark stays UTF-8 even with an invalid
+    byte. Undecodable bytes become replacement characters, so no character is
+    dropped without a trace.
 
     Args:
         file_path: File to read.
@@ -81,10 +84,12 @@ def _read_text(file_path, max_chars=-1):
         The decoded text.
     """
     try:
-        with open(str(file_path), "r", encoding="utf-8") as fh:
+        with open(str(file_path), "r", encoding="utf-8-sig") as fh:
             return fh.read(max_chars)
     except UnicodeDecodeError:
-        with open(str(file_path), "r", encoding="cp1252", errors="replace") as fh:
+        with open(str(file_path), "rb") as fh:
+            marked = fh.read(len(codecs.BOM_UTF8)) == codecs.BOM_UTF8
+        with open(str(file_path), "r", encoding="utf-8-sig" if marked else "cp1252", errors="replace") as fh:
             return fh.read(max_chars)
 
 

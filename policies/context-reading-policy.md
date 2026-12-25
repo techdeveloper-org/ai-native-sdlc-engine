@@ -48,8 +48,10 @@ either. The two readers have not been merged.
 
 ## Decoding, size and time limits
 
-- A file is decoded as UTF-8. If it is not valid UTF-8, the whole file is decoded
-  as cp1252, and a byte cp1252 does not define becomes a replacement character.
+- A file is decoded as UTF-8, and a byte order mark is dropped. If it is not
+  valid UTF-8, the whole file is decoded as cp1252, and a byte cp1252 does not
+  define becomes a replacement character. A file that starts with a UTF-8 byte
+  order mark is not read as cp1252: only its invalid bytes are replaced.
 - Of a file of 1,000,000 bytes or more only the head is read.
 - Reading one file is abandoned after 30 seconds. After 120 seconds in total no
   further file is started.
@@ -66,11 +68,13 @@ the later one. This is done only if it saves at least 20% of the text.
 
 Never removed:
 
-- fenced code blocks, unless the fence is inside a `>` quote;
+- fenced code blocks, also when the fence opens on a list item line, unless
+  the fence is inside a `>` quote;
 - lines indented by four spaces or a tab;
 - headings that start with `#`, and underlined headings (Markdown `===` or
   `---`, or a reStructuredText punctuation line) together with the lines above
-  the underline up to a blank line or a fence;
+  the underline up to a blank line or a fence. A line starting with three
+  backticks is a code fence, never an underline;
 - table rows that start with `|`;
 - lines shorter than 16 characters;
 - repeats inside one file.

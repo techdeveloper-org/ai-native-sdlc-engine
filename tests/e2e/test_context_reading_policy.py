@@ -180,6 +180,88 @@ def test_deduplication_removes_repeated_prose_but_no_code_or_structure(tmp_path:
     assert report["data"]["claude_md"] == kept
 
 
+def test_fences_opened_on_list_items_survive_deduplication(tmp_path: Path) -> None:
+    """A repeated code block stays when its fence follows a list marker."""
+    prose = "".join("The service keeps every order for seven full years, rule %d.\n" % n for n in range(12))
+    code = (
+        "1. ```bash\n"
+        "   pytest tests/unit -q --maxfail=1\n"
+        "\n"
+        "   python scripts/run_everything.py\n"
+        "   ```\n"
+        "- ```bash\n"
+        "  ls\n"
+        "  ```\n"
+        "```\n"
+        "kubectl apply -f k8s/deployment.yaml\n"
+        "      ```\n"
+        "kubectl rollout status deployment/engine\n"
+        "```\n"
+    )
+    project = _project(tmp_path, {"SRS.md": prose + code, "CLAUDE.md": prose + code})
+
+    report = _graph(tmp_path, project)
+
+    assert report["data"]["_dedup_applied"] is True
+    assert report["data"]["srs"] == prose + code
+    assert report["data"]["claude_md"] == code
+
+
+def test_inline_code_after_a_list_marker_is_not_taken_for_a_fence(tmp_path: Path) -> None:
+    """Prose following inline triple backticks is still deduplicated, and code is not."""
+    inline = "- ```ls```\n1. ```cd```\n"
+    prose = "".join("The service keeps every order for seven full years, rule %d.\n" % n for n in range(12))
+    block = "```\nkubectl apply -f k8s/deployment.yaml\n```\n"
+    text = inline + prose + block
+    project = _project(tmp_path, {"SRS.md": text, "CLAUDE.md": text})
+
+    report = _graph(tmp_path, project)
+
+    assert report["data"]["_dedup_applied"] is True
+    assert report["data"]["claude_md"] == inline + block
+
+
+def test_byte_order_mark_hides_neither_a_heading_nor_a_fence(tmp_path: Path) -> None:
+    """A first-line heading stays with a BOM, and a BOM before a first fence keeps the pairing."""
+    bom = b"\xef\xbb\xbf"
+    heading = "# Ordering service of the warehouse\n"
+    block = "```\nkubectl apply -f k8s/deployment.yaml\n```\n"
+    prose = "".join("The service keeps every order for seven full years, rule %d.\n" % n for n in range(12))
+    project = _project(
+        tmp_path,
+        {
+            "SRS.md": bom + (heading + prose + block).encode("utf-8"),
+            "README.md": bom + (block + prose).encode("utf-8"),
+            "CLAUDE.md": bom + (heading + prose + block).encode("utf-8"),
+        },
+    )
+
+    report = _graph(tmp_path, project)
+
+    assert report["data"]["srs"] == heading + prose + block
+    assert report["data"]["readme"] == block
+    assert report["data"]["claude_md"] == heading + block
+
+
+def test_byte_order_mark_does_not_protect_repeated_prose_or_force_cp1252(tmp_path: Path) -> None:
+    """A repeated first sentence goes despite a BOM; a marked file with a bad byte stays UTF-8."""
+    bom = b"\xef\xbb\xbf"
+    prose = "".join("The service keeps every order for seven full years, rule %d.\n" % n for n in range(12))
+    project = _project(
+        tmp_path,
+        {
+            "SRS.md": prose,
+            "CLAUDE.md": bom + prose.encode("utf-8"),
+            "README.md": bom + "caf\u00e9 \u65e5 ".encode("utf-8") + b"\xff",
+        },
+    )
+
+    report = _graph(tmp_path, project)
+
+    assert report["data"]["claude_md"] == ""
+    assert report["data"]["readme"] == "caf\u00e9 \u65e5 \ufffd"
+
+
 def test_underlined_headings_survive_deduplication(tmp_path: Path) -> None:
     """Setext and RST headings stay; a sentence set off from a rule by a blank line goes."""
     prose = "".join("The service keeps every order for seven full years, rule %d.\n" % n for n in range(12))
