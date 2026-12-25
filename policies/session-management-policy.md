@@ -1,8 +1,8 @@
 # Session Management Policy
 
-**Version:** 3.0.0
+**Version:** 3.1.0
 **Status:** ACTIVE
-**Last Updated:** 2026-08-10
+**Last Updated:** 2026-12-25
 **Supersedes:** `session-chaining-policy.md`, `session-memory-policy.md`, `session-pruning-policy.md` (1,876 lines combined)
 **Design record:** the architecture this policy governs is specified in the session-management remediation blueprint (ADR). This document states the *rules*; the blueprint states the *design*.
 
@@ -28,22 +28,23 @@ makes keeping that section honest a rule rather than a courtesy.
 
 ## 1. Purpose
 
-Session management provides continuity across Claude Code sessions: it restores what previous work
-established, accumulates what the current run does, and persists a summary that the next run can
-use. It is the state-persistence layer beneath the workflow engine, not a part of it.
+Session management records what each run does under a session ID and links the runs of one project.
+It is the state-persistence layer beneath the workflow engine, not a part of it.
+
+It does **not** restore anything into a new run. Section 4 (I1) and section 6 say what is missing.
 
 ---
 
 ## 2. Scope — what session management owns
 
-| Concern | Description |
-|---|---|
-| **Identity** | Resolving and publishing the one session ID every component agrees on |
-| **Chaining** | Parent/child links, related-session links, tags, and the index over them |
-| **Accumulation** | Per-request records: prompt, task type, skill, model, complexity, cwd |
-| **Summary** | A finalized, human-readable record produced once per session |
-| **Project memory** | The cumulative per-project summary that makes the next session cheaper |
-| **Retention** | Pruning and archival of sessions past their useful life |
+| Concern | Description | State |
+|---|---|---|
+| **Identity** | Resolving and publishing the session ID | Implemented, with the limit in I2 |
+| **Chaining** | Parent/child links, related-session links, tags, and the index over them | Parent links and tags are automatic; related links are manual |
+| **Accumulation** | Per-request records: prompt, task type, skill, model, complexity, cwd | Implemented, with the limit in I3 |
+| **Summary** | A human-readable record of a session | Manual (`session_finalize`) |
+| **Project memory** | A cumulative per-project summary | **Not implemented** |
+| **Retention** | Pruning and archival of old sessions | **Not working for session folders** (section 8) |
 
 ---
 
@@ -70,32 +71,34 @@ unregistered.
 
 ## 4. Invariants
 
-These must hold at all times. A change that violates one is a defect regardless of what it enables.
+A change that makes one of these worse is a defect. Where the code does not yet meet one, the text
+says so instead of promising it.
 
-**I1 — Restore before anything else.**
-The session node is the first substantive node after the Level 0 pre-flight guard, and its first
-action is to restore: session identity, then chain context, then project summary. No downstream
-node may run before restore completes. Nodes that fan out after it are entitled to assume restored
-context is present.
+**I1 — Restore before anything else. NOT IMPLEMENTED.**
+The session node is the first substantive node after the Level 0 pre-flight guard, but it restores
+nothing: no chain context and no project summary reach a new run. `session_get_context` can read the
+chain, but only when someone calls it. No downstream node may assume restored context.
 
 **I2 — Identity is keyed to Claude Code's own session UUID.**
-Where Claude Code supplies a session UUID, that value is canonical and is stored verbatim so a
-session can be joined to its transcript. A synthetic ID may be minted only when no Claude session
-exists, and must be **marked as synthetic**. A UUID is never truncated into an ID: a truncated
-UUID is not a join key, it only looks like one.
+The ID is taken from the first of: `--session-id=`, a hook event on stdin, `CLAUDE_SESSION_ID`, the
+pointer file, the legacy progress file, and only then a new synthetic one. A supplied UUID is stored whole, as
+`SESSION-<uuid>`. An ID the engine mints (`SESSION-<date>-<time>-<suffix>`) is **marked**:
+`session.json` carries `"synthetic": true` in its metadata. A UUID is never truncated into an ID.
 
-**I3 — Every write goes through the locked entry point.**
-Session state is written by concurrent agents. All mutations of shared session JSON must use the
-mutually-exclusive read-modify-write path, never a bare read-then-write. An unlocked
-last-writer-wins save exists and is legitimate for single-writer files; it is not permitted for
-the chain index or the accumulator. Losing a write silently while reporting success is the failure
-mode this prevents.
+**Known limit:** the pointer file is global. A run that is given no ID takes over the last one, even
+from another project or conversation, so IDs are **not unique per run or per terminal**. Pass
+`--session-id=<id>` (the plugin entry point takes `--session-id <id>`) to keep runs apart. Changing
+this is a code change awaiting the owner's approval.
 
-**I4 — Finalize is idempotent and fires from two independent triggers.**
-The Stop hook fires per Claude session; the pipeline terminal node fires per run. These are **not**
-symmetric redundancy — only the terminal node covers every run, and only the Stop hook covers a
-session that ends without a pipeline run. Both must be able to finalize the same session without
-producing a double record, and the check-and-write must be a single locked transaction.
+**I3 — Every write goes through the locked entry point. NOT MET by the in-engine store.**
+The hooks use `locked_json_update`, and the standalone server uses a locked `modify()`. The
+in-engine store (`sdlc_engine/mcp/session_mcp_server.py`, which the pipeline imports) reads and then
+writes without a lock. **Concurrent runs can lose chain and accumulator records, including writes
+that reported success.** Do not treat those records as complete.
+
+**I4 — Finalize is manual.**
+Nothing calls finalize by itself: not the pipeline's terminal node and not the Stop hook. A summary
+is written only when `session_finalize` is called. Running it again rewrites the summary.
 
 **I5 — The session layer never depends on the SDLC layer.** See §3.
 
@@ -109,84 +112,82 @@ worthless.
 
 ## 5. Data model
 
-The on-disk contract. Locations are canonical; a component reading or writing session state
-elsewhere is a defect.
+Where session state is written today. It is **split over several trees**; a reader has to know which
+one it wants. `{home}` is `SDLC_HOME`, else `CLAUDE_HOME`, else `~/.sdlc` or `~/.claude`.
+`{memory}` is `CLAUDE_HOME/memory`, else `~/.claude/memory` (an IDE data or install directory
+overrides it) and **ignores `SDLC_HOME`**. `{config}` is `{home}/memory/config` once `{home}/memory`
+exists and `{home}/data/config` before that, so it can move after the first run (a data-directory
+variable overrides it). The standalone server resolves its own `{config}` and ignores `SDLC_HOME`.
 
-| Artifact | Location | Purpose |
+| Artifact | Location | Written by |
 |---|---|---|
-| Session directory | `{memory}/logs/sessions/{session_id}/` | Everything belonging to one session |
-| Session pointer | `{memory}/.current-session.json` | The active session ID |
-| Chain index | one file, under `{memory}/logs/` | Nodes, parent/child/related edges, tags, tag index |
-| Accumulator | `{session_dir}/session-summary.json` | Per-request records and aggregates |
-| Session summary | `{session_dir}/session-summary.md` | Finalized human-readable record |
-| Project summary | per project | Cumulative context restored at session start |
-| Archives | grouped by `YYYY-MM` | Compressed sessions past the retention window |
+| Session folder, `session.json` | `{memory}/logs/sessions/{session_id}/` | Level 1 node |
+| Session pointer | `{memory}/.current-session.json` | hooks and pipeline (the MCP server keeps its own in `{config}`) |
+| Last session per project | `{memory}/logs/.last-session-by-project.json` | Level 1 node |
+| Chain index | `{config}/.chain-index.json` | session store |
+| Accumulator and summary | `{config}/logs/sessions/{session_id}/session-summary.json` and `.md` | session store |
+| Audit, decision and error logs | `{home}/logs/sessions/{session_id}/` | pipeline |
+| Checkpoints | `{home}/logs/{session_id}/checkpoints/` | pipeline |
 
-**The chain index is a derived cache.** It must be rebuildable from the session directories. It is
-never the only copy of anything that matters.
+There is no project summary, no SQLite session ledger and no memory partition. Existing folders stay
+where they are; joining the trees needs a migration the owner has to approve.
 
-**Field ownership must be explicit.** Every field is either session-owned or inbound-opaque (§3).
-Inbound-opaque fields are stored and returned unmodified and are never interpreted by this layer.
+The chain index is the only copy of the links and tags. Nothing rebuilds it from the session folders.
 
 ---
 
 ## 6. Lifecycle
 
 ```
-RESTORE     identity -> chain context -> project summary        (I1, first node)
+IDENTIFY    session ID                                       (I2)
    |
-ACCUMULATE  one record per request                              (I3)
+CHAIN       link a new session to the project's previous one
    |
-CHECKPOINT  explicit save points only                           (I3)
+ACCUMULATE  one record when a run reaches its output node    (I3 limit)
    |
-FINALIZE    summary + project summary update                    (I4, idempotent)
-   |
-PRUNE       archive past the retention window
+FINALIZE    manual: session_finalize                         (I4)
 ```
 
-**Checkpoints are explicit, not continuous.** Saving on every node transition is prohibited — the
-overhead is real and the value is not. Only declared checkpoint points write. The set of
-checkpoints and their per-run cost are specified in the blueprint, which is required to state that
-cost as a measured number.
+RESTORE, project-summary update and automatic FINALIZE are **not implemented**.
 
-**Restore is bounded.** Restored context is capped. An unbounded project summary cannot serve as a
-cheap restore and must not be allowed to grow into one.
+Chaining works across processes: the Level 1 node reads the project's last session ID from disk and
+replaces it under a lock. A session is linked only on its first run. A run that reuses an ID (I2)
+adds no link, and a `--dry-run` records its session like any other run.
 
 ---
 
 ## 7. Component map
 
-Per invariant **I6**, this section is the falsifiable claim. Status is as of 2026-08-10.
+Per invariant **I6**, this section is the falsifiable claim. Status is as of 2026-12-25.
 
 | Component | Path | Status |
 |---|---|---|
-| Session identity resolution | `hooks/session_context.py` | **Working** — single authority; also provides `FileLock`, `atomic_write_text`, `locked_json_update` |
-| Session MCP surface | `mcp-session-mgr` (separate repo) | **Live** — this is the server Claude actually runs |
-| Session store (shared logic) | to be extracted | **Planned** — blueprint Phase 2 |
-| Atomic/locked IO | to be extracted | **Planned** — blueprint Phase 1 |
-| Level 1 session node | `langgraph_engine/context_sync/session_loader.py` | **Partial** — creates the session; does not yet restore (I1) |
-| Pruning | `langgraph_engine/context_sync/architecture/session_pruner.py` | **Present, non-functional** — collects files, but sessions are directories |
-| In-engine MCP server copy | `src/mcp/session_mcp_server.py` | **Being retired** — superseded by the standalone |
+| Session identity resolution | `hooks/session_context.py` | **Working**, with the limit in I2; also provides `FileLock`, `atomic_write_text`, `locked_json_update` |
+| Level 1 session node | `sdlc_engine/context/session_loader.py` | **Partial** — creates, marks and chains the session; restores nothing (I1) |
+| Direct-import bridge | `sdlc_engine/mcp/session_hooks.py` | **Working** — used to link, tag and accumulate; its finalize function has no caller |
+| In-engine session store and server | `sdlc_engine/mcp/session_mcp_server.py` | **Live** for the pipeline's own writes; unlocked (I3). Also starts as a stdio server |
+| Standalone MCP server | `mcp-session-mgr` (separate repo) | Optional. `plugin/mcp-registry.json` does **not** list it, so register it by hand |
+| Pruning | `sdlc_engine/context/architecture/session_pruner.py` | **Runs, archives no session folders** (section 8) |
 
-**Two implementations existed.** The in-engine copy and the standalone repo diverged by over 1,300
-lines while both remained live: Claude's MCP tool calls reached one, the engine's in-process
-imports reached the other. Authority is now split **by layer** — shared logic is canonical in the
-engine, the MCP surface is canonical in the standalone — and the in-engine server is retired.
+**Two implementations exist.** The engine imports its own copy in process; an MCP client reaches
+whichever server it registered. They share a file layout, not locking.
 
-**The generator is destructive.** `scripts/tools/create_mcp_repos.py` overwrites `server.py` and
-replaces `base/` in existing repos. All 13 target repos have evolved past their generated state
-(75 commits, ~29 merged PRs). It must not be run until it is made non-destructive.
+**The repository generator.** `scripts/tools/create_mcp_repos.py` creates missing repositories. It
+skips an existing one unless `--force` is given, and never writes to `mcp-session-mgr`. With
+`--force` it overwrites `server.py` and `base/` of the others.
 
 ---
 
 ## 8. Retention
 
-- Keep the most recent sessions regardless of age.
-- Archive beyond the retention window, grouped by month, compressed.
-- **Never archive a project summary.**
-- Archival is one layout. A second, incompatible layout is a defect, not an alternative.
-- Pruning must be verified against the real directory-per-session layout before it is trusted —
-  a pruner that silently archives nothing looks identical to one with nothing to do.
+Nothing archives session folders.
+
+- The pruner runs at Level 1 (also under `--dry-run`) but collects only **files** named `session-*`
+  or `session_*`. Sessions are folders, so their folders are never archived or deleted.
+- `session_archive` only moves `session-*.md` files under `{config}/sessions/{project}/`.
+
+This is kept on purpose: a change would start moving user session data and needs a dry-run first and
+the owner's approval.
 
 ---
 
@@ -201,4 +202,5 @@ The unversioned copies are retired **only after this document is committed**.
 
 Changes to session-management behaviour update this file in the same change as the code. A
 component named here that does not exist, or a component that exists and is not named here,
-violates **I6** and is a defect in this document.
+violates **I6** and is a defect in this document. `tests/e2e/test_session_management_policy.py`
+checks chaining, the synthetic mark, ID reuse, manual finalize and server start-up.

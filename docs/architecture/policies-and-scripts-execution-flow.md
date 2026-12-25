@@ -1,5 +1,8 @@
 # AI-Native SDLC Engine - Policies & Scripts Complete Flow
 
+> **Session management:** the session scripts and "unique ID" steps drawn below do not exist. What
+> happens is stated in [the session management policy](../../policies/session-management-policy.md).
+
 ## 🎯 Core Concept
 
 ```

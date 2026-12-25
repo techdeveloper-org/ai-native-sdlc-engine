@@ -26,8 +26,7 @@ try:
     from sdlc_engine.mcp.base.persistence import AtomicJsonStore
     from sdlc_engine.shared.utils.path_resolver import get_config_dir
 except ImportError:
-    sys.path.insert(0, str(Path(__file__).parent.parent))
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from sdlc_engine.mcp.base.decorators import mcp_tool_handler
     from sdlc_engine.mcp.base.persistence import AtomicJsonStore
     from sdlc_engine.shared.utils.path_resolver import get_config_dir

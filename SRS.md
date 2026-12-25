@@ -1,7 +1,7 @@
 # System Requirements Analysis
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.7.8
+**Version:** 2.7.9
 **Date:** 2026-12-25
 **Author:** AI-Native SDLC Engine Team
 
@@ -1223,3 +1223,4 @@ User Prompt
 | 2026-12-25 | 2.7.6 | Recovery policy matches behaviour (#385) | AC-368 (Updated 2026-12-25): every auto-fix rewrite SHALL keep its own diff; an unusable session log folder SHALL warn and SHALL NOT crash Level 0; a recovery prompt that falls back to auto-fix SHALL warn. tests/e2e/test_recovery_policy.py passes. | Done |
 | 2026-12-25 | 2.7.7 | User preferences policy matches behaviour (#388) | AC (Updated 2026-12-25): the history count SHALL count a session once, SHALL match whole words only, SHALL NOT add stored counts to a new scan, and nothing SHALL apply its result. tests/e2e/test_user_preferences_policy.py passes. | Done |
 | 2026-12-25 | 2.7.8 | Context reading policy matches behaviour (#390) | AC (Updated 2026-12-25): Level 1 SHALL prefer SRS.md and README.md over other matches, SHALL decode cp1252 files without dropping characters, SHALL NOT deduplicate fenced code blocks outside > quotes (including those opened on a list item line), indented code, # or underlined headings or other structural lines, SHALL name the loaded files on stderr (fresh read or cache hit) and in the flow trace; reading before coding is advice. tests/e2e/test_context_reading_policy.py passes. | Done |
+| 2026-12-25 | 2.7.9 | Session management policy matches behaviour (#392) | AC (Updated 2026-12-25): a new session SHALL link to the previous session of the same project across processes, an engine-minted ID SHALL be marked synthetic, the in-engine server SHALL start as a script, and restore, project summary and automatic finalize are not implemented. tests/e2e/test_session_management_policy.py passes. | Done |

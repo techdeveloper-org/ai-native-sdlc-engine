@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.9] - 2026-12-25
+
+### Fixed
+- The session management policy and README now say what happens: nothing is restored, there is no project summary or SQLite ledger, finalize is manual, session folders are never archived, session state is split over several trees, and the in-engine store can lose records under concurrent runs. A run given no session ID reuses the last one, so pass `--session-id` to keep runs apart (#392).
+- A run now links to the previous session of the same project across processes. The `PREVIOUS_SESSION_ID` environment variable, which only worked inside one process, is no longer used (#392).
+- A session ID minted by the engine is marked `"synthetic": true` in `session.json` (#392).
+- `sdlc_engine/mcp/session_mcp_server.py` starts as a script instead of failing with `ModuleNotFoundError` (#392).
+
 ## [2.7.8] - 2026-12-25
 
 ### Fixed
