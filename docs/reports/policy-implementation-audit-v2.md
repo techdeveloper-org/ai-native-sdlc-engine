@@ -75,6 +75,9 @@ architect rulings on 2026-08-02 and are labelled as rulings, not as findings (se
 
 Sorted alphabetically by policy filename, case-insensitive.
 
+> **Note on row 22 (2026-12-26):** `intelligent-decision-engine-policy.md` was rewritten as a
+> reference-only description of the routes that exist (#408). It was not deleted.
+
 > **Note on row 2 (2026-12-26):** `architecture-script-mapping-policy.md` is now a reference-only
 > inventory and claims no mapping from a task to a script.
 

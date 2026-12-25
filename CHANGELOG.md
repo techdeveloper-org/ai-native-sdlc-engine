@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.16] - 2026-12-26
+
+### Fixed
+- The intelligent decision engine policy and README now say what happens: reference only; there is no decision engine. The fast path is chosen only by a user-supplied `--orchestration-template`, a combined score below 8 only skips the Step 0 call-graph scan (Step 1 builds the graph again), risk selects no route, and the decision tree matches words of the task text only (#408).
+- "Spring Boot" is scored as one word, so it no longer routes to the assembly and boot architecture pattern (#408).
+- The dry-run summary shows complexity out of 10, not 25, and shows the path of the saved prompt instead of `N/A` (#408).
+- A template complexity outside 1-10 is brought into the range with a warning, and a template skill or agent name that the local library does not have is warned about. The run continues (#408).
+- `--help`, comments and logs say the template path skips Step 0 and Step 1 and continues at Step 2 (#408).
+
 ## [2.7.15] - 2026-12-26
 
 ### Fixed

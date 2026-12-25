@@ -364,7 +364,7 @@ def run_langgraph_engine(session_id: str = "", project_root: str = "", user_mess
     # Create initial state (session_id now immutable via Annotated reducer)
     initial_state = create_initial_state(session_id, project_root, user_message)
 
-    # Inject orchestration template if provided (fast-path: skips Steps 0-5)
+    # Inject orchestration template if provided (fast-path: skips Step 0 and Step 1)
     template_path = os.environ.get("CLAUDE_ORCHESTRATION_TEMPLATE", "").strip()
     if template_path:
         try:
@@ -521,7 +521,7 @@ def main():
                 print("  --session-id=ID               Session identifier")
                 print("  --project=PATH                Project directory")
                 print("  --message=MSG                 User message/task")
-                print("  --orchestration-template=PATH Pre-filled template JSON (skips Steps 0-5)")
+                print("  --orchestration-template=PATH Pre-filled template JSON (skips Step 0 and Step 1)")
                 print("  --summary,-s                  Print summary output")
                 print(
                     "  --dry-run                     Run Steps 0-1 only (analysis + prompt), skip GitHub/implementation"
@@ -589,7 +589,7 @@ def main():
         if os.environ.get("CLAUDE_DRY_RUN") == "1":
             print("\n=== DRY RUN COMPLETE ===")
             print(f"Task Type: {result.get('step1_task_type', 'N/A')}")
-            print(f"Complexity: {result.get('step1_complexity', 'N/A')}/25")
+            print(f"Complexity: {result.get('step1_complexity', 'N/A')}/10")
             print(f"Prompt saved to: {result.get('step1_system_prompt_file', 'N/A')}")
             print("===")
             print("GitHub issue, branch, implementation, PR, review, docs SKIPPED (dry run)")
