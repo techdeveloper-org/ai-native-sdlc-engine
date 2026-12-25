@@ -22,12 +22,13 @@ _ROOT = Path(__file__).resolve().parents[2]
 _MODULE = "sdlc_engine.context.architecture.preference_tracker"
 _PASSED_ON = ("SYSTEMROOT", "TEMP", "TMP")
 _GRAPH_SCRIPT = """
-import json, sys
+import json, sys, time
 from sdlc_engine.pipeline.orchestrator import create_flow_graph, create_initial_state
 
 state = create_initial_state(project_root=sys.argv[1], user_message="x")
 config = {"configurable": {"thread_id": "preferences-policy"}}
 report = {}
+started = time.perf_counter()
 for chunk in create_flow_graph(hook_mode=True).stream(state, config, stream_mode="updates"):
     for node, update in chunk.items():
         for key in ("preferences_data", "user_preferences_context"):
@@ -35,6 +36,7 @@ for chunk in create_flow_graph(hook_mode=True).stream(state, config, stream_mode
                 report.setdefault(key, update[key])
     if "sdlc_init" in chunk:
         break
+report["seconds"] = time.perf_counter() - started
 print("REPORT " + json.dumps(report))
 """
 
@@ -105,10 +107,10 @@ def _graph(tmp_path: Path, home: Path) -> dict:
         home: Home folder for the process.
 
     Returns:
-        dict: The preference state fields the run produced.
+        dict: The preference state fields the run produced, and the seconds the\n        run took.
     """
     project = tmp_path / "project"
-    project.mkdir()
+    project.mkdir(parents=True)
     subprocess.run(["git", "init", "-q"], cwd=project, check=True)
     done = _run(home, "-c", _GRAPH_SCRIPT, str(project))
     marked = [line for line in done.stdout.splitlines() if line.startswith("REPORT ")]
@@ -168,6 +170,26 @@ def test_graph_sets_the_unread_context_field_with_nothing_learned(tmp_path: Path
     assert report["user_preferences_context"]["complexity_threshold"] == 7
 
 
+def test_graph_stays_fast_on_large_logs(tmp_path: Path) -> None:
+    """Megabyte logs add seconds at most; a name at the end counts and substrings do not.
+
+    The time is compared with a run on no history, so a slow machine does not
+    fail it. A pattern tried at every character adds over 20 seconds here.
+    """
+    home = tmp_path / "home"
+    filler = ("latest prefix capital " * 46_000)[:999_900]
+    for index in range(8):
+        _session(_sessions_root(home), "big-%d" % index, filler + (" python-core" if index < 3 else ""))
+
+    empty = _graph(tmp_path / "empty-run", tmp_path / "empty-home")
+    big = _graph(tmp_path / "big-run", home)
+
+    prefs = big["preferences_data"]
+    assert _counts(prefs, "preferred_skills") == {"python-core": 3}
+    assert not {"testing", "bug_fix", "api_development"} & set(_counts(prefs, "common_task_types"))
+    assert big["seconds"] - empty["seconds"] < 12
+
+
 def test_documented_command_reads_the_sessions_root_and_update_replaces(tmp_path: Path) -> None:
     """The command runs, finds the pipeline's sessions and does not add counts on each save."""
     for index in range(3):
@@ -192,3 +214,24 @@ def test_stored_file_without_the_expected_keys_is_reported(tmp_path: Path, store
 
     assert done.returncode == 0, done.stderr[-4000:]
     assert "(none above threshold)" in done.stdout
+
+
+def test_stored_list_entries_lacking_keys_are_left_out(tmp_path: Path) -> None:
+    """A complete stored entry is reported; an incomplete or malformed one is dropped."""
+    memory = tmp_path / ".claude" / "memory"
+    memory.mkdir(parents=True)
+    entries = [
+        {"name": "kept-skill", "count": 4, "score": 0.5},
+        {"name": "no-score", "count": 4},
+        {"name": "text-score", "count": 4, "score": "high"},
+        "just-a-name",
+    ]
+    stored = {"preferred_skills": entries, "preferred_agents": [{"name": "a"}], "common_task_types": 7}
+    (memory / "user-preferences.json").write_text(json.dumps(stored), encoding="utf-8")
+
+    done = _run(tmp_path, "-m", _MODULE, "--show-stored")
+
+    assert done.returncode == 0, done.stderr[-4000:]
+    assert "kept-skill" in done.stdout
+    assert not [name for name in ("no-score", "text-score", "just-a-name") if name in done.stdout]
+    assert done.stdout.count("(none above threshold)") == 2

@@ -8,10 +8,10 @@
 
 **Learn from your work across ALL projects and detect consistent patterns.**
 
-Unlike User Preferences (which track explicit choices), this system detects **implicit patterns** from actual work done across multiple projects.
+Unlike the [User Preferences history count](user-preferences-policy.md) (which only counts words in recent session files and tracks no choice), this system detects **implicit patterns** from actual work done across multiple projects.
 
 **Example:**
-- User Preference: "User chooses JWT 3 times" → Remember choice
+- History count: "3 recent sessions mention `python-core`" -> Listed in a report; nothing applies it
 - Cross-Project Pattern: "User implements JWT in 5 projects" → Detect pattern
 
 ---

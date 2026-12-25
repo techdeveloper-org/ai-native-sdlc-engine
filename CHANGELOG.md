@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Loose files in the sessions root now have the same newest-25 cap as session folders (#388).
 - `preference_tracker --update` replaces the stored counts instead of adding the fresh ones to them; `merge_preferences` is removed (#388).
 - The tracker's command line is documented as `python -m`, reads the pipeline's sessions root by default, and reports a stored file that lacks its keys instead of raising `KeyError` (#388).
+- `--show-stored` leaves out stored list entries that lack a name, count or score instead of raising `KeyError` (#388).
+- Whole-word matching uses a substring test and a literal-first pattern, so a scan of large logs takes about as long as the plain substring search did (#388).
+- The cross-project patterns policy no longer says that user preferences track or remember choices (#388).
 
 ---
 

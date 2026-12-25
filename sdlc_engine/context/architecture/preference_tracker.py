@@ -56,6 +56,9 @@ MIN_OCCURRENCES = 3
 MAX_SESSIONS_SCANNED = 25
 MAX_FILE_BYTES = 1_000_000
 
+# Result keys that hold ranked {name, count, score} lists
+_RANKED_KEYS = ("preferred_skills", "preferred_agents", "common_task_types")
+
 # Output file for storing learned preferences
 PREFERENCES_FILE = Path.home() / ".claude" / "memory" / "user-preferences.json"
 
@@ -226,6 +229,11 @@ def _default_sessions_dir() -> Path:
 def _mentions(text_lower: str, term: str) -> bool:
     """Tell whether term occurs in text_lower as a whole word.
 
+    The substring test and the literal-first pattern keep the scan fast: a
+    pattern that opens with a lookbehind is tried at every character, which
+    took about 4 seconds per megabyte of session text. The lookbehind therefore
+    follows the term and re-reads it to inspect the character before the match.
+
     Args:
         text_lower: Lowercased session text.
         term: Skill name, agent name or task keyword.
@@ -233,7 +241,11 @@ def _mentions(text_lower: str, term: str) -> bool:
     Returns:
         True when no letter, digit or underscore touches either end of a match.
     """
-    return re.search(r"(?<!\w)" + re.escape(term.lower()) + r"(?!\w)", text_lower) is not None
+    needle = term.lower()
+    if needle not in text_lower:
+        return False
+    literal = re.escape(needle)
+    return re.search(literal + r"(?<!\w" + literal + r")(?!\w)", text_lower) is not None
 
 
 def _newest(paths: List[Path]) -> List[Path]:
@@ -349,8 +361,9 @@ def load_stored_preferences(
 ) -> Dict[str, Any]:
     """Load previously stored preferences from disk.
 
-    Keys the file lacks are filled from the empty structure, so a hand-written or
-    older file can still be reported.
+    Keys the file lacks are filled from the empty structure, and list entries
+    without a name, count and score are left out, so a hand-written or older
+    file can still be reported.
 
     Args:
         preferences_file: Path to the JSON preferences file.
@@ -373,7 +386,30 @@ def load_stored_preferences(
         return _empty_preferences()
     if not isinstance(data, dict):
         return _empty_preferences()
-    return {**_empty_preferences(), **data}
+    prefs = {**_empty_preferences(), **data}
+    for key in _RANKED_KEYS:
+        items = prefs[key] if isinstance(prefs[key], list) else []
+        prefs[key] = [item for item in items if _is_ranked_entry(item)]
+    return prefs
+
+
+def _is_ranked_entry(item: Any) -> bool:
+    """Tell whether a stored list entry has the shape the report prints.
+
+    Args:
+        item: One entry of a stored ranked list.
+
+    Returns:
+        True for a dict with a text name, a whole-number count and a score from
+        0 to 1.
+    """
+    return (
+        isinstance(item, dict)
+        and isinstance(item.get("name"), str)
+        and isinstance(item.get("count"), int)
+        and isinstance(item.get("score"), (int, float))
+        and 0 <= item["score"] <= 1
+    )
 
 
 def save_preferences(

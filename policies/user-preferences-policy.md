@@ -84,7 +84,8 @@ Without a folder argument it reads the pipeline's sessions root
 
 `--update` replaces `~/.claude/memory/user-preferences.json` with the fresh scan.
 Counts are not added to earlier ones, and anything else in that file is lost.
-`--show-stored` fills missing keys with empty values.
+`--show-stored` fills missing keys with empty values and leaves out list entries
+that lack a name, count or score.
 
 ---
 
