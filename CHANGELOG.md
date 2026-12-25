@@ -11,7 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - The call graph analysis policy and README now say what happens: it is report only, the review and quality gate run after PR auto-merge, Java, TypeScript and Kotlin are approximate, and there is no plan-review gate, cycle detection or sampling (#399).
-- Removed or renamed methods that had callers are reported as `removed_methods`, marked CRITICAL. They are warnings and fail no gate. A warning is added when the PR was already merged (#399).
+- Removed or renamed methods that had callers are reported as `removed_methods`, marked CRITICAL, or POSSIBLE when the name is shared and the call could not be bound. They are warnings and fail no gate. A warning is added when the PR was already merged (#399).
+- A Java, TypeScript or Kotlin call outside every function no longer counts as a surviving caller once that file stops making it (#399).
+- TypeScript regular expression literals are no longer read as strings or comments (#399).
+- README no longer says call graph diffs are attached to the PR, and `uml/activity_diagram.md` matches the compiled graph (#399).
 - Java, TypeScript and Kotlin calls are attributed to their enclosing function instead of `unknown`; calls in comments and strings are no longer counted (#399).
 - Source files named in the task become the target files, and the callers of their methods are appended to the implementation prompt (#399).
 - A missing project root reports an unavailable graph. Oversize, unparsable and unsupported source files are listed in `skipped_files` (#399).

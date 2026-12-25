@@ -428,9 +428,16 @@ def step5_pull_request_node(state: FlowState) -> Dict[str, Any]:
                 if removed:
                     existing_issues = result.get("step5_review_issues", [])
                     for entry in removed[:5]:
+                        had = "had" if entry["severity"] == "CRITICAL" else "may have had"
                         existing_issues.append(
-                            "WARNING (CRITICAL): %s was removed or renamed and had %d caller(s): %s"
-                            % (entry["method"], entry["callers"], ", ".join(entry["caller_names"]))
+                            "WARNING (%s): %s was removed or renamed and %s %d caller(s): %s"
+                            % (
+                                entry["severity"],
+                                entry["method"],
+                                had,
+                                entry["callers"],
+                                ", ".join(entry["caller_names"]),
+                            )
                         )
                     result["step5_review_issues"] = existing_issues
                     logger.warning("[v2] Step 5 CallGraph review: {} removed method(s) had callers", len(removed))

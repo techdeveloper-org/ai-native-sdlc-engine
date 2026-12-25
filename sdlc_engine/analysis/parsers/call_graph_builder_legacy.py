@@ -98,16 +98,73 @@ UNSUPPORTED_SOURCE_EXTENSIONS = frozenset(
 )
 
 _CALL_PATTERN = re.compile(r"(\w+)\.(\w+)\s*\(")
-_COMMENT_OR_STRING = re.compile(
-    r'//[^\n]*|/\*.*?\*/|""".*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`',
+_LITERAL_OR_SLASH = re.compile(
+    r'//[^\n]*|/\*.*?\*/|""".*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`|/',
     re.DOTALL,
+)
+_REGEX_LITERAL = re.compile(r"/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/")
+_KEYWORD_BEFORE_REGEX = re.compile(
+    r"(?<![\w$.])(?:return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$"
 )
 _BODY_START = re.compile(r"([^{}=;]*?)([{=])")
 
 
-def _mask_comments_and_strings(source):
-    """Blank comments and string literals, keeping every offset and newline."""
-    return _COMMENT_OR_STRING.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), source)
+def _regex_may_start(code, following):
+    """Tell a regular expression literal from a division sign or a JSX tag end.
+
+    Args:
+        code: Code before the slash, comments removed and literals replaced.
+        following: Character after the slash.
+    """
+    code = code.rstrip()
+    if not code or code.endswith("=>"):
+        return True
+    last = code[-1]
+    if last == "}":
+        return following != ">"
+    if last in "([{,=:;&|?*%^~":
+        return True
+    if last in "+-":
+        return not code.endswith(("++", "--"))
+    if last == "!":
+        return not re.search(r"[\w$)\]]!$", code)
+    return bool(_KEYWORD_BEFORE_REGEX.search(code))
+
+
+def _mask_comments_and_strings(source, regex_literals=False):
+    """Blank comments and literals, keeping every offset and newline.
+
+    Args:
+        source: File text.
+        regex_literals: True for TypeScript, whose /.../ literals may hold
+            quotes, backticks or comment markers.
+    """
+    pieces = []
+    copied = position = 0
+    code = ""
+    while True:
+        match = _LITERAL_OR_SLASH.search(source, position)
+        if not match:
+            break
+        start, end = match.span()
+        code = (code + source[position:start]).rstrip()[-32:] + " "
+        literal = match.group()
+        if literal == "/":
+            found = None
+            if regex_literals and _regex_may_start(code, source[end : end + 1]):
+                found = _REGEX_LITERAL.match(source, start)
+            if not found:
+                code += "/"
+                position = end
+                continue
+            end, literal = found.end(), found.group()
+        if not literal.startswith(("//", "/*")):
+            code += "0"
+        pieces.append(source[copied:start])
+        pieces.append(re.sub(r"[^\n]", " ", literal))
+        copied = position = end
+    pieces.append(source[copied:])
+    return "".join(pieces)
 
 
 def _body_span(masked, position, is_arrow):
@@ -144,20 +201,23 @@ def _body_span(masked, position, is_arrow):
     return (opening, len(masked))
 
 
-def _regex_call_edges(source, signatures):
+def _regex_call_edges(source, signatures, rel_path, regex_literals=False):
     """Build receiver.method() edges, each attributed to its innermost function.
 
-    Calls outside every known function body keep the caller "unknown". Calls in
-    comments and string literals are ignored, and bare calls are not captured.
+    Calls outside every known function body keep the caller "unknown" and
+    record their file. Calls in comments, string literals and TypeScript
+    regular expression literals are ignored, and bare calls are not captured.
 
     Args:
         source: File text.
         signatures: List of (position, fqn, is_arrow) per function definition.
+        rel_path: File path relative to the project root.
+        regex_literals: True for TypeScript sources.
 
     Returns:
         list: Call edge dicts.
     """
-    masked = _mask_comments_and_strings(source)
+    masked = _mask_comments_and_strings(source, regex_literals)
     spans = []
     for position, fqn, is_arrow in signatures:
         span = _body_span(masked, position, is_arrow)
@@ -168,7 +228,10 @@ def _regex_call_edges(source, signatures):
         enclosing = [s for s in spans if s[0] <= match.start() < s[1]]
         caller = min(enclosing, key=lambda s: s[1] - s[0])[2] if enclosing else "unknown"
         line = masked[: match.start()].count("\n") + 1
-        edges.append(make_call_edge(caller, "%s.%s" % match.groups(), line, "method_call"))
+        edge = make_call_edge(caller, "%s.%s" % match.groups(), line, "method_call")
+        if not enclosing:
+            edge["file"] = rel_path
+        edges.append(edge)
     return edges
 
 
@@ -454,7 +517,7 @@ class CallGraphBuilder:
 
         # --- Call detection ---
         # Matches: receiver.method( patterns
-        visitor.edges.extend(_regex_call_edges(source, signatures))
+        visitor.edges.extend(_regex_call_edges(source, signatures, rel_path))
 
         return visitor
 
@@ -687,7 +750,7 @@ class CallGraphBuilder:
             )
 
         # --- Call detection ---
-        visitor.edges.extend(_regex_call_edges(source, signatures))
+        visitor.edges.extend(_regex_call_edges(source, signatures, rel_path, regex_literals=True))
 
         return visitor
 
@@ -809,7 +872,7 @@ class CallGraphBuilder:
                         break
 
         # --- Call detection ---
-        visitor.edges.extend(_regex_call_edges(source, signatures))
+        visitor.edges.extend(_regex_call_edges(source, signatures, rel_path))
 
         return visitor
 

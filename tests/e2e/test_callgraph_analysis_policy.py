@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -29,13 +30,14 @@ from pathlib import Path
 import sdlc_engine.nodes.implementation_and_review_implementation as impl
 import sdlc_engine.nodes.issue_and_branch_wrapper as issues
 
-root, new_core, task = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
-prompts = []
+root, edits, task = Path(sys.argv[1]), json.loads(sys.argv[2]), sys.argv[3]
+prompts, pull_requests = [], []
 
 
 def fake_llm(prompt, **kwargs):
     prompts.append(prompt)
-    (root / "core.py").write_text(new_core, encoding="utf-8")
+    for name, text in edits.items():
+        (root / name).write_text(text, encoding="utf-8")
     return "Done.\\nModified: core.py\\n"
 
 
@@ -44,6 +46,7 @@ class FakeGitHub:
         pass
 
     def step5_create_pull_request(self, **kwargs):
+        pull_requests.append(kwargs)
         return {"success": True, "pr_number": 1, "pr_url": "local", "merged": True}
 
 
@@ -62,6 +65,7 @@ final = graph.invoke(create_initial_state("", str(root), task), config=config)
 report = {
     "nodes": sorted(graph.get_graph().nodes),
     "prompts": prompts,
+    "pull_requests": pull_requests,
     "state": {k: v for k, v in final.items() if k.startswith(("step0_", "step1_", "step5_"))},
 }
 print("REPORT " + json.dumps(report, default=str))
@@ -116,27 +120,28 @@ def _project(folder: Path, files: dict) -> Path:
     return folder
 
 
-def _graph(tmp_path: Path, new_core: str, task: str) -> dict:
+_PROJECT = {"core.py": _HELPER, "use.py": _CALLERS, "tests/test_core.py": "from core import helper\n"}
+
+
+def _graph(tmp_path: Path, edits: dict, task: str, files: dict = _PROJECT) -> dict:
     """Run the whole compiled graph on a small project.
 
     Args:
         tmp_path: Temporary directory.
-        new_core: Text the fake model writes into core.py.
+        edits: File name to the text the fake model writes into it.
         task: Task text.
+        files: Project files before the change.
 
     Returns:
         dict: Graph node names, prompts sent to the model and final step state.
     """
-    project = _project(
-        tmp_path / "project",
-        {"core.py": _HELPER, "use.py": _CALLERS, "tests/test_core.py": "from core import helper\n"},
-    )
+    project = _project(tmp_path / "project", files)
     library = tmp_path / "library"
     library.mkdir()
     (library / "ORCHESTRATION_TEMPLATE.md").write_text("# Template\n\nPlan the task.\n", encoding="utf-8")
     (library / "VERSION").write_text("1.0.0\n", encoding="utf-8")
     done = subprocess.run(
-        [sys.executable, "-c", _GRAPH_SCRIPT, str(project), new_core, task],
+        [sys.executable, "-c", _GRAPH_SCRIPT, str(project), json.dumps(edits), task],
         cwd=project,
         env={**_env(tmp_path / "home"), "CLAUDE_GLOBAL_LIB_PATH": str(library)},
         capture_output=True,
@@ -186,7 +191,7 @@ def _analyze(tmp_path: Path, project: Path, files: list) -> dict:
 
 def test_renaming_a_called_method_is_warned_about_and_callers_reach_the_prompt(tmp_path: Path) -> None:
     """A task naming a file scopes the analysis, lists callers and reports a rename."""
-    report = _graph(tmp_path, "def renamed(a):\n    return a\n", "change helper in core.py")
+    report = _graph(tmp_path, {"core.py": "def renamed(a):\n    return a\n"}, "change helper in core.py")
     state = report["state"]
 
     assert state["step1_target_files"] == ["core.py"]
@@ -200,11 +205,15 @@ def test_renaming_a_called_method_is_warned_about_and_callers_reach_the_prompt(t
     assert "WARNING (CRITICAL): core.py::helper was removed or renamed" in issues
     assert "already merged" in issues
     assert state["step5_quality_gate"]["gates"]["breaking_changes"]["passed"] is True
+    (pull_request,) = report["pull_requests"]
+    assert "removed_methods" not in json.dumps(pull_request, default=str)
+    assert "attaches call graph diffs" not in (_ROOT / "README.md").read_text(encoding="utf-8")
+    assert "call-graph impact diffs" not in (_ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_an_unchanged_signature_and_an_unnamed_file_raise_nothing(tmp_path: Path) -> None:
     """Without a named file no caller list is added, and a safe edit is not flagged."""
-    report = _graph(tmp_path, "def helper(a):\n    return a or 0\n", "tidy the helper")
+    report = _graph(tmp_path, {"core.py": "def helper(a):\n    return a or 0\n"}, "tidy the helper")
     state = report["state"]
 
     assert "step1_target_files" not in state
@@ -214,6 +223,41 @@ def test_an_unchanged_signature_and_an_unnamed_file_raise_nothing(tmp_path: Path
     assert "removed or renamed" not in "\n".join(state.get("step5_review_issues") or [])
     assert not any("callgraph_snapshot" in node for node in report["nodes"])
     assert not any(key.startswith("step0_callgraph") for key in state)
+    diagram = (_ROOT / "uml" / "activity_diagram.md").read_text(encoding="utf-8")
+    drawn = set(re.findall(r'\["([a-z0-9_]+)(?:<br/>[^"]*)?"\]', diagram))
+    assert drawn == set(report["nodes"]) - {"__start__", "__end__"}
+
+
+_SHARED_NAMES = {
+    "core.py": "def helper(a):\n    return a\n\n\ndef unused(a):\n    return a\n",
+    "o.py": "def helper(a):\n    return a\n\n\ndef unused(a):\n    return a\n",
+    "use.py": "from core import helper\n\n\ndef c():\n    return helper(1)\n",
+    "s.ts": (
+        "export class S {\n  gone() {\n    return 1;\n  }\n  kept() {\n    return 2;\n  }\n}\n\n"
+        "const svc = new S();\nsvc.gone();\nsvc.kept();\n"
+    ),
+}
+
+
+def test_shared_names_are_possible_removals_and_dropped_module_calls_are_not_callers(tmp_path: Path) -> None:
+    """An unbound call still warns; a call deleted with its method does not."""
+    edits = {
+        "core.py": "def other(a):\n    return a\n",
+        "s.ts": "export class S {\n  other() {\n    return 3;\n  }\n}\n\nconst svc = new S();\nsvc.kept();\n",
+    }
+    report = _graph(tmp_path, edits, "tidy the helpers", _SHARED_NAMES)
+    state = report["state"]
+
+    removed = {
+        m["method"]: (m["severity"], m["caller_names"]) for m in state["step5_impact_review"]["removed_methods"]
+    }
+    assert removed == {
+        "core.py::helper": ("POSSIBLE", ["use.py::c"]),
+        "s.ts::S.kept": ("CRITICAL", ["unknown"]),
+    }
+    issues = "\n".join(state["step5_review_issues"])
+    assert "WARNING (POSSIBLE): core.py::helper was removed or renamed and may have had 1 caller(s)" in issues
+    assert "S.gone" not in issues and "unused" not in issues
 
 
 _POLYGLOT = {
@@ -248,6 +292,33 @@ def test_java_typescript_and_kotlin_callers_are_attributed_to_their_functions(tm
     assert impact["edge_counts"]["total"] >= 6
     assert impact["totals"]["affected_methods"] == 3
     assert impact["skipped_files_count"] == 0
+
+
+_REGEX_TS = {
+    "svc.ts": (
+        "export class Svc {\n  h(a) {\n    return a;\n  }\n  g() {\n    return 1;\n  }\n"
+        "  n(a) {\n    return a;\n  }\n}\n"
+    ),
+    "app.ts": (
+        "export function q(s) {\n  s.replace(/`/g, '');\n  return svc.h(s);\n}\n\n"
+        "export const tag = `x`;\n\n"
+        "export function r(s) {\n  s.replace(/\\/*$/, '');\n  return svc.h(s);\n}\n\n"
+        "export function t(a, b) {\n  svc.g();\n  return a / b / 2; // svc.n(1)\n}\n\n"
+        "/* svc.n(2) */\n"
+    ),
+}
+
+
+def test_typescript_regular_expressions_do_not_hide_or_move_calls(tmp_path: Path) -> None:
+    """Quotes and comment markers inside a regex are inert; real comments still are."""
+    project = _project(tmp_path / "project", _REGEX_TS)
+
+    impact = _analyze(tmp_path, project, ["svc.ts"])
+
+    callers = {m["fqn"]: m["top_callers"] for m in impact["affected_methods"]}
+    assert callers["svc.ts::Svc.h"] == ["app.ts::q", "app.ts::r"]
+    assert callers["svc.ts::Svc.g"] == ["app.ts::t"]
+    assert callers["svc.ts::Svc.n"] == []
 
 
 def test_files_the_graph_cannot_read_are_listed(tmp_path: Path) -> None:

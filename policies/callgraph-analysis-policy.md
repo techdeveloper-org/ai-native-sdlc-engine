@@ -32,10 +32,16 @@ is not a directory gives no graph, and every analysis result then says
 
 For Java, TypeScript and Kotlin the result is approximate. Only calls written as
 `receiver.method()` are seen, so a bare `method()` call is not counted. Calls in
-comments and string literals (template expressions included) are ignored. Each
-call is attributed to the innermost function body found around it; a call outside
-every body found has the caller `unknown`. Constructors are not recognised as
+comments and string literals (template expressions included) are ignored, as are
+TypeScript regular expression literals. A regular expression is told apart from a
+division by the text before it, so nested template literals, JSX text and unusual
+expressions can be misread and hide or misplace calls near them. Each call is
+attributed to the innermost function body found around it; a call outside every
+body found has the caller `unknown`. Constructors are not recognised as
 functions.
+
+In Python, calls outside every function (module or class level) are not recorded,
+so they never count as callers.
 
 Files the graph does not cover are listed in `skipped_files` (first 50) and
 counted in `skipped_files_count`:
@@ -107,11 +113,20 @@ reported modified files. The result is in `step5_impact_review`:
 | Field | Content |
 |-------|---------|
 | `breaking_changes` | Methods in modified files whose parameter list changed and that have callers |
-| `removed_methods` | Methods anywhere in the snapshot that are gone and had a caller that still exists, marked `CRITICAL` |
+| `removed_methods` | Methods anywhere in the snapshot that are gone and had a caller that still exists, marked `CRITICAL` or `POSSIBLE` (see below) |
 | `orphaned_methods` | Methods in modified files that were called before and are not now |
 | `new_edges`, `removed_edges` | Call edges that appeared or disappeared |
 | `cyclomatic_change` | Average complexity before and after |
 | `risk_assessment` | `safe`, `caution` or `risky` |
+
+A removed method is `CRITICAL` when a call was bound to it. When several
+definitions share the name, the call is not bound to any of them; each removed
+one is then listed as `POSSIBLE`, because the caller may have meant another
+definition. Unbound calls are not matched for names shared with a builtin or a
+str/list/dict/set method (`get`, `append`, `open` and so on), so such a method is
+listed only when a call was bound to it. A Java, TypeScript or Kotlin call with
+the caller `unknown` counts only while the same file still makes a call of that
+name outside every function.
 
 A renamed method appears under its old name in `removed_methods`. Removed
 methods are warnings: they do not fail the quality gate. A changed signature

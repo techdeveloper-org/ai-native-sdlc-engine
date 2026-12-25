@@ -333,12 +333,42 @@ def describe_callers(snapshot, project_root, target_files, limit=15):
     return "\n".join(lines)
 
 
+def _callee_name(target):
+    """Return the plain method name of a bound or unbound call target."""
+    return target.rsplit("::", 1)[-1].rsplit(".", 1)[-1]
+
+
+def _unbound_index(pre_methods):
+    """Index snapshot methods by name, for calls the graph left unbound.
+
+    Names shared with a builtin or a str/list/dict/set method are left out: a
+    call such as items.append(x) says nothing about a project method.
+
+    Args:
+        pre_methods: FQN -> method node from the snapshot.
+
+    Returns:
+        dict: name -> list of FQNs.
+    """
+    from .parsers.graph_model import BUILTIN_CALLEE_NAMES
+
+    index = {}
+    for fqn in pre_methods:
+        name = _callee_name(fqn)
+        if name not in BUILTIN_CALLEE_NAMES:
+            index.setdefault(name, []).append(fqn)
+    return index
+
+
 def _removed_methods(graph, pre_methods, pre_edges):
     """Find snapshot methods that are gone although something called them.
 
-    A renamed method is reported as removed under its old name. Callers that
-    were removed together with the method do not count, and methods in files
-    the current graph could not read are not reported.
+    A renamed method is reported as removed under its old name. A call bound to
+    the method gives a CRITICAL entry. A call left unbound because several
+    definitions share the name gives a POSSIBLE entry for each removed one.
+    Callers removed together with the method do not count, a call outside every
+    function counts only while its file still makes a call of that name there,
+    and methods in files the current graph could not read are not reported.
 
     Args:
         graph: Current CallGraph.
@@ -349,20 +379,36 @@ def _removed_methods(graph, pre_methods, pre_edges):
         list: Entries with method, severity, reason, callers and caller_names.
     """
     unread = {s["file"] for s in getattr(graph, "skipped_files", [])}
-    callers = {}
+    module_calls = {
+        (e.get("file"), _callee_name(e["to"])) for e in graph.get_edges() if e["from"] == "unknown"
+    }
+    unbound = _unbound_index(pre_methods)
+    bound, possible = {}, {}
     for edge in pre_edges:
-        if edge.get("type") != "inheritance" and edge["from"] != edge["to"]:
-            callers.setdefault(edge["to"], set()).add(edge["from"])
+        source, target = edge["from"], edge["to"]
+        if edge.get("type") == "inheritance" or source == target:
+            continue
+        if source == "unknown":
+            if (edge.get("file"), _callee_name(target)) not in module_calls:
+                continue
+        elif source in pre_methods and source not in graph.methods:
+            continue
+        if target in pre_methods:
+            bound.setdefault(target, set()).add(source)
+        elif "::" not in target:
+            for fqn in unbound.get(_callee_name(target), ()):
+                if "." in target or not pre_methods[fqn].get("parent_class"):
+                    possible.setdefault(fqn, set()).add(source)
     removed = []
     for fqn in sorted(pre_methods):
         if fqn in graph.methods or _rel_file(fqn) in unread:
             continue
-        names = sorted(c for c in callers.get(fqn, ()) if c in graph.methods or c not in pre_methods)
+        names = sorted(bound.get(fqn) or possible.get(fqn) or ())
         if names:
             removed.append(
                 {
                     "method": fqn,
-                    "severity": "CRITICAL",
+                    "severity": "CRITICAL" if fqn in bound else "POSSIBLE",
                     "reason": "removed_or_renamed",
                     "callers": len(names),
                     "caller_names": names[:_MAX_CALLERS_NAMED],
