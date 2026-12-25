@@ -20,6 +20,7 @@ Python 3.8+ compatible. ASCII-only (cp1252-safe).
 """
 
 import os
+import re
 from pathlib import Path
 
 from sdlc_engine.shared.logging.logger_factory import get_logger
@@ -360,23 +361,62 @@ def _unbound_index(pre_methods):
     return index
 
 
-def _removed_methods(graph, pre_methods, pre_edges):
+_REGEX_PARSED_SUFFIXES = (".java", ".ts", ".tsx", ".kt")
+
+
+def _still_mentioned(project_root, fqn):
+    """Tell whether a regex-parsed file still names a method its parser lost.
+
+    The Java, TypeScript and Kotlin parsers stop recognising some definitions
+    after ordinary edits (a generic return type with a comma, an annotated or
+    callback parameter), so a method missing from the graph may still exist.
+    Comments, strings and names reached through a dot (x.name) do not count;
+    a Kotlin extension definition (fun Type.name) does.
+
+    Args:
+        project_root: Path to the project root.
+        fqn: Method FQN from the snapshot.
+
+    Returns:
+        bool: True for a Java, TypeScript or Kotlin file that still has the name.
+    """
+    rel_path = _rel_file(fqn)
+    suffix = os.path.splitext(rel_path)[1].lower()
+    if suffix not in _REGEX_PARSED_SUFFIXES:
+        return False
+    try:
+        source = (Path(project_root) / rel_path).read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return False
+
+    from .parsers.call_graph_builder_legacy import _mask_comments_and_strings
+
+    name = re.escape(_callee_name(fqn))
+    pattern = r"(?<![\w$.])%s(?![\w$])|\bfun\s[^({=\n]*\.\s*%s(?![\w$])" % (name, name)
+    return bool(re.search(pattern, _mask_comments_and_strings(source, suffix in (".ts", ".tsx"))))
+
+
+def _removed_methods(project_root, graph, pre_methods, pre_edges):
     """Find snapshot methods that are gone although something called them.
 
     A renamed method is reported as removed under its old name. A call bound to
     the method gives a CRITICAL entry. A call left unbound because several
     definitions share the name gives a POSSIBLE entry for each removed one.
+    A Java, TypeScript or Kotlin method whose file still mentions its name is
+    UNRECOGNISED instead, because the parser may only have lost the definition.
     Callers removed together with the method do not count, a call outside every
     function counts only while its file still makes a call of that name there,
     and methods in files the current graph could not read are not reported.
 
     Args:
+        project_root: Path to the project root.
         graph: Current CallGraph.
         pre_methods: FQN -> method node from the snapshot.
         pre_edges: Edge dicts from the snapshot.
 
     Returns:
-        list: Entries with method, severity, reason, callers and caller_names.
+        list: Entries with method, severity, reason, callers and caller_names,
+        CRITICAL first.
     """
     unread = {s["file"] for s in getattr(graph, "skipped_files", [])}
     module_calls = {
@@ -405,15 +445,21 @@ def _removed_methods(graph, pre_methods, pre_edges):
             continue
         names = sorted(bound.get(fqn) or possible.get(fqn) or ())
         if names:
+            severity = "CRITICAL" if fqn in bound else "POSSIBLE"
+            reason = "removed_or_renamed"
+            if _still_mentioned(project_root, fqn):
+                severity, reason = "UNRECOGNISED", "definition_not_recognised"
             removed.append(
                 {
                     "method": fqn,
-                    "severity": "CRITICAL" if fqn in bound else "POSSIBLE",
-                    "reason": "removed_or_renamed",
+                    "severity": severity,
+                    "reason": reason,
                     "callers": len(names),
                     "caller_names": names[:_MAX_CALLERS_NAMED],
                 }
             )
+    order = ("CRITICAL", "POSSIBLE", "UNRECOGNISED")
+    removed.sort(key=lambda entry: order.index(entry["severity"]))
     return removed
 
 
@@ -949,7 +995,7 @@ def review_change_impact(
 
         breaking_changes.sort(key=lambda x: -x["callers"])
         removed_methods = _removed_methods(
-            graph, pre_methods, (pre_change_snapshot or {}).get("edges", []) if pre_methods else []
+            project_root, graph, pre_methods, (pre_change_snapshot or {}).get("edges", []) if pre_methods else []
         )
 
         # ---- Cyclomatic change ----------------------------------------------
@@ -990,8 +1036,11 @@ def review_change_impact(
                 risk_assessment,
             )
         )
-        if removed_methods:
-            summary += " %d removed or renamed method(s) had callers." % len(removed_methods)
+        unrecognised = sum(1 for m in removed_methods if m["severity"] == "UNRECOGNISED")
+        if len(removed_methods) > unrecognised:
+            summary += " %d removed or renamed method(s) had callers." % (len(removed_methods) - unrecognised)
+        if unrecognised:
+            summary += " %d called method(s) are no longer recognised but still named." % unrecognised
 
         return {
             **_coverage(graph),

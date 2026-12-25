@@ -134,6 +134,8 @@ def analyze_project(project_root: str, files: list[str] | None = None, task: str
             if isinstance(value, (str, int, float, bool, list, dict))
         }
         compact["totals"] = {key: len(value) for key, value in (impact or {}).items() if isinstance(value, list)}
+        if "skipped_files_count" in compact:
+            compact["totals"]["skipped_files"] = compact["skipped_files_count"]
         return {"complexity_1_to_10": calculate_complexity(str(root)), "impact": compact}
 
 

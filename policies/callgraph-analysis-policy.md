@@ -58,7 +58,9 @@ default); files beyond the cap are not listed. There is no sampling of large
 graphs.
 
 A callee is bound to a definition with confidence `high`, `ambiguous` or `none`.
-Every result that counts callers gives the high-confidence count separately.
+The Step 1 analysis and `breaking_changes` give the high-confidence caller count
+separately. `removed_methods` gives one count, `callers`, and no confidence
+split.
 
 ---
 
@@ -112,8 +114,8 @@ reported modified files. The result is in `step5_impact_review`:
 
 | Field | Content |
 |-------|---------|
-| `breaking_changes` | Methods in modified files whose parameter list changed and that have callers |
-| `removed_methods` | Methods anywhere in the snapshot that are gone and had a caller that still exists, marked `CRITICAL` or `POSSIBLE` (see below) |
+| `breaking_changes` | Methods in modified files whose parameter list changed and that have callers (see the limit below) |
+| `removed_methods` | Methods anywhere in the snapshot that are missing from the new graph and had a caller that still exists, marked `CRITICAL`, `POSSIBLE` or `UNRECOGNISED` (see below) |
 | `orphaned_methods` | Methods in modified files that were called before and are not now |
 | `new_edges`, `removed_edges` | Call edges that appeared or disappeared |
 | `cyclomatic_change` | Average complexity before and after |
@@ -128,6 +130,20 @@ listed only when a call was bound to it. A Java, TypeScript or Kotlin call with
 the caller `unknown` counts only while the same file still makes a call of that
 name outside every function.
 
+The Java, TypeScript and Kotlin parsers stop recognising some definitions after
+ordinary edits, for example a return type such as `Map<String, String>`, an
+annotated parameter such as `@Named("id") int id`, or a callback parameter. So a
+missing method in such a file is `UNRECOGNISED`, not `CRITICAL` or `POSSIBLE`,
+while the file still names it outside comments, strings and `x.name` access. It
+may still exist, or it may be gone while something else (a bare call, an import,
+a variable, a definition under another class) still uses the name. A definition
+the parser does not recognise is not compared, so its parameter change is not in
+`breaking_changes`. For these languages only parameter names are compared, as
+the regular expressions read them.
+
+`step5_review_issues` names the first five entries, `CRITICAL` first, and counts
+the rest; `step5_impact_review` has them all.
+
 A renamed method appears under its old name in `removed_methods`. Removed
 methods are warnings: they do not fail the quality gate. A changed signature
 does, and the gate result (`step5_quality_gate`) is itself only reported.
@@ -138,7 +154,8 @@ Circular dependencies are not detected.
 ## Outside the Pipeline
 
 The `analyze_project` tool of the plugin's MCP server returns the Step 1 analysis
-with each list cut to 30 entries, the full length of every list in `totals`, the
+with each list cut to 30 entries, the full length of every list in `totals`
+(`skipped_files` included, although only its first 50 are kept), the
 edge counts, and up to five direct callers per method in `top_callers`.
 
 Some UML generators build a call graph of their own; they do not reuse the

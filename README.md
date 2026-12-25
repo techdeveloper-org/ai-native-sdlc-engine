@@ -276,7 +276,7 @@ The following sections explain the exact chronological execution order across ea
 | **33** | [`policies/test-case-policy.md`](policies/test-case-policy.md) | **BLOCKING GATE** | **MANDATORY TRIAD TESTING**: Enforces comprehensive coverage: Positive (happy path), Negative (errors), Edge-cases. | Triad test requirements |
 | **34** | [`policies/test-generation-policy.md`](policies/test-generation-policy.md) | Transformative | Generates parameterized, mock-isolated unit and integration tests (JUnit 5, PyTest, Jasmine/Karma). | Verified test suite execution |
 
-* **Gate Exit Criterion**: 100% of Triad tests passing with zero regressions across the call-graph blast radius.
+* **Gate Exit Criterion**: 100% of Triad tests passing. The call graph only suggests a test scope (`step4_suggested_test_scope`); the pipeline runs no tests from it and does not check the blast radius for regressions.
 
 #### Stage 7: Zero-Debt Healing & Convergence Guard (Level 2 Step 4c, Step 35)
 * **Chronological Position**: **Step 8 (T = 7)**. Static analysis and automated AST refactoring loop.

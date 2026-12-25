@@ -106,7 +106,6 @@ def step4_implementation_note(state: FlowState) -> Dict[str, Any]:
     call_context = {}
     caller_note = ""
     suggested_tests = []
-    _dep_result = None
     try:
         from sdlc_engine.analysis.call_graph_analyzer import (
             describe_callers,
@@ -131,18 +130,6 @@ def step4_implementation_note(state: FlowState) -> Dict[str, Any]:
                     len(call_context.get("entry_points_affected", [])),
                     len(suggested_tests),
                 )
-        # Resolve project dependencies for better graph coverage
-        # D1: guard-and-skip -- resolve_and_enhance requires a valid graph object,
-        # not None. Only call when pre_change_graph is a non-None object.
-        try:
-            from sdlc_engine.pipeline.resolver import resolve_and_enhance
-
-            if call_context.get("call_graph_available") and pre_change_graph is not None:
-                _dep_result = resolve_and_enhance(project_root, pre_change_graph)
-            else:
-                logger.debug("[v2] Step 10 dependency resolution skipped: pre_change_graph is None")
-        except Exception as e:
-            logger.debug("[v2] Step 10 dependency resolution skipped: {}", e)
     except Exception as e:
         logger.debug("[v2] Step 10 CallGraph context skipped: {}", e)
 
@@ -248,8 +235,6 @@ def step4_implementation_note(state: FlowState) -> Dict[str, Any]:
         result["step4_call_context"] = call_context
     if suggested_tests:
         result["step4_suggested_test_scope"] = suggested_tests
-    if _dep_result is not None:
-        result["step4_dependency_resolution"] = _dep_result
 
     # --- Quality: SonarQube scan + auto-fix + test generation ---
     result["step4_auto_fix_result"] = None
@@ -428,19 +413,29 @@ def step5_pull_request_node(state: FlowState) -> Dict[str, Any]:
                 if removed:
                     existing_issues = result.get("step5_review_issues", [])
                     for entry in removed[:5]:
-                        had = "had" if entry["severity"] == "CRITICAL" else "may have had"
+                        if entry["severity"] == "UNRECOGNISED":
+                            what = "is no longer recognised (its file still names it, so check it) and may have had"
+                        elif entry["severity"] == "CRITICAL":
+                            what = "was removed or renamed and had"
+                        else:
+                            what = "was removed or renamed and may have had"
                         existing_issues.append(
-                            "WARNING (%s): %s was removed or renamed and %s %d caller(s): %s"
+                            "WARNING (%s): %s %s %d caller(s): %s"
                             % (
                                 entry["severity"],
                                 entry["method"],
-                                had,
+                                what,
                                 entry["callers"],
                                 ", ".join(entry["caller_names"]),
                             )
                         )
+                    if len(removed) > 5:
+                        existing_issues.append(
+                            "WARNING: %d more removed or unrecognised method(s) are in step5_impact_review"
+                            % (len(removed) - 5)
+                        )
                     result["step5_review_issues"] = existing_issues
-                    logger.warning("[v2] Step 5 CallGraph review: {} removed method(s) had callers", len(removed))
+                    logger.warning("[v2] Step 5 CallGraph review: {} removed or unrecognised method(s) had callers", len(removed))
                 breaking = impact_review.get("breaking_changes", [])
                 if breaking:
                     result["step5_breaking_changes"] = breaking

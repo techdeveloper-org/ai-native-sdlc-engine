@@ -153,7 +153,7 @@ def _graph(tmp_path: Path, edits: dict, task: str, files: dict = _PROJECT) -> di
     )
     marked = [line for line in done.stdout.splitlines() if line.startswith("REPORT ")]
     assert marked, done.stderr[-4000:]
-    return json.loads(marked[0].split(" ", 1)[1])
+    return {**json.loads(marked[0].split(" ", 1)[1]), "log": done.stderr}
 
 
 def _analyze(tmp_path: Path, project: Path, files: list) -> dict:
@@ -198,6 +198,7 @@ def test_renaming_a_called_method_is_warned_about_and_callers_reach_the_prompt(t
     assert state["step1_call_graph_affected_methods_count"] == 1
     assert "step1_call_graph_risk_level" in state
     assert "core.py::helper <- use.py::c0, use.py::c1, use.py::c2" in report["prompts"][0]
+    assert "resolve_edges" not in report["log"]
 
     (removed,) = state["step5_impact_review"]["removed_methods"]
     assert (removed["method"], removed["severity"], removed["callers"]) == ("core.py::helper", "CRITICAL", 3)
@@ -258,6 +259,59 @@ def test_shared_names_are_possible_removals_and_dropped_module_calls_are_not_cal
     issues = "\n".join(state["step5_review_issues"])
     assert "WARNING (POSSIBLE): core.py::helper was removed or renamed and may have had 1 caller(s)" in issues
     assert "S.gone" not in issues and "unused" not in issues
+
+
+_EDITED = {
+    "Svc.java": (
+        "public class Svc {\n"
+        "    public List<String> listAll() {\n        return null;\n    }\n\n"
+        "    public int byId(int id) {\n        return id;\n    }\n}\n"
+    ),
+    "App.java": (
+        "public class App {\n    private Svc svc;\n\n"
+        "    public void run() {\n        svc.listAll();\n        svc.byId(1);\n    }\n}\n"
+    ),
+    "svc.ts": (
+        "export class TsSvc {\n"
+        "  tally(): Promise<number> {\n    return 1;\n  }\n"
+        "  watch(x: number) {\n    return x;\n  }\n"
+        "  gone() {\n    return 2;\n  }\n}\n"
+    ),
+    "app.ts": "export function run() {\n  svc.tally();\n  svc.watch(1);\n  svc.gone();\n}\n",
+    "Svc.kt": "class KtSvc {\n    fun scale(a: Int): Int {\n        return a\n    }\n}\n",
+    "App.kt": "fun go(): Int {\n    return svc.scale(1)\n}\n",
+}
+
+
+def test_definitions_the_regex_parsers_lose_are_not_reported_as_removed(tmp_path: Path) -> None:
+    """Edits that hide a definition from the parser are UNRECOGNISED; a deletion stays CRITICAL."""
+    edits = {
+        "Svc.java": _EDITED["Svc.java"]
+        .replace("List<String>", "Map<String, String>")
+        .replace("byId(int id)", 'byId(@Named("id") int id)'),
+        "svc.ts": _EDITED["svc.ts"]
+        .replace("Promise<number>", "Promise<Map<string, number>>")
+        .replace("watch(x: number)", "watch(x: number, done?: () => void)")
+        .replace("  gone() {\n    return 2;\n  }\n", "  // gone() was here\n"),
+    }
+    edits["Svc.kt"] = _EDITED["Svc.kt"].replace("fun scale", "fun Int.scale")
+    report = _graph(tmp_path, edits, "tidy the services", _EDITED)
+    state = report["state"]
+
+    removed = {m["method"]: m["severity"] for m in state["step5_impact_review"]["removed_methods"]}
+    assert removed == {
+        "Svc.java::Svc.listAll": "UNRECOGNISED",
+        "Svc.java::Svc.byId": "UNRECOGNISED",
+        "svc.ts::TsSvc.tally": "UNRECOGNISED",
+        "svc.ts::TsSvc.watch": "UNRECOGNISED",
+        "svc.ts::TsSvc.gone": "CRITICAL",
+        "Svc.kt::KtSvc.scale": "UNRECOGNISED",
+    }
+    issues = "\n".join(state["step5_review_issues"])
+    assert "WARNING (CRITICAL): svc.ts::TsSvc.gone was removed or renamed and had 1 caller(s)" in issues
+    assert "WARNING (UNRECOGNISED): svc.ts::TsSvc.tally is no longer recognised" in issues
+    assert "svc.ts::TsSvc.tally was removed" not in issues
+    assert "WARNING: 1 more removed or unrecognised method(s)" in issues
 
 
 _POLYGLOT = {
@@ -342,6 +396,16 @@ def test_files_the_graph_cannot_read_are_listed(tmp_path: Path) -> None:
     }
     assert impact["skipped_files_count"] == 3
     assert "3 source file(s) not analyzed" in impact["summary"]
+
+
+def test_totals_count_every_skipped_file(tmp_path: Path) -> None:
+    """The total is not the length of the list after it was cut."""
+    project = _project(tmp_path / "project", {"f%02d.go" % i: "package main\n" for i in range(60)})
+
+    impact = _analyze(tmp_path, project, ["f00.go"])
+
+    assert len(impact["skipped_files"]) == 30
+    assert impact["skipped_files_count"] == impact["totals"]["skipped_files"] == 60
 
 
 def test_a_missing_root_is_unavailable_and_not_reported_as_safe(tmp_path: Path) -> None:

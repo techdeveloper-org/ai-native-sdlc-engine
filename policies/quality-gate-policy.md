@@ -95,15 +95,17 @@ Report untested methods ordered by risk:
 
 ### Analysis: `call_graph_analyzer.py`
 
-Uses CallGraph diff (pre-change vs. post-change) from Step 10/11:
+Uses the Step 5 CallGraph diff described in `callgraph-analysis-policy.md`. The
+gate runs after the pull request is created (and after auto-merge), so its result
+is reported and blocks no merge.
 
-| Detection | Action |
+| Detection | Result |
 |-----------|--------|
-| Removed method with callers | BLOCK merge |
-| Changed method signature | BLOCK merge (unless callers updated) |
-| Orphaned methods (new dead code) | WARNING |
-| New circular dependencies | BLOCK merge |
-| Renamed without migration | WARNING |
+| Changed parameter list on a method with callers | Gate fails |
+| Risk assessment `risky` | Gate fails |
+| Removed, renamed or unrecognised method with callers | Warning in `step5_review_issues`; gate not failed |
+| Orphaned methods (new dead code) | Counted in the risk assessment |
+| New circular dependencies | Not detected |
 
 ---
 
