@@ -6,7 +6,7 @@ Windows-safe: ASCII only.
 CHANGE LOG (v1.13.0):
   route_pre_analysis: template_fast_path now routes to "sdlc_step2_issue_tracking"
   (previously routed to "level3_step6" and "level3_step5").
-  Steps 5-7 no longer exist in the graph; Step 8 is the new post-Step-0 target.
+  Steps 5-7 no longer exist in the graph; Step 2 follows Step 1.
   route_to_plan_or_breakdown removed (Step 1 no longer exists in graph).
 """
 
@@ -27,6 +27,56 @@ except ImportError:
     FlowState = dict  # type: ignore[misc,assignment]
 
 
+def _warn(message: str) -> None:
+    """Report a template problem on stderr without stopping the run."""
+    print("[PRE-ANALYSIS] WARNING: " + message, file=sys.stderr)
+
+
+def _clamp_complexity(value: int) -> int:
+    """Bring a template complexity into the 1-10 scale, warning if it was outside."""
+    clamped = max(1, min(10, value))
+    if clamped != value:
+        _warn("template complexity %d is outside 1-10; using %d" % (value, clamped))
+    return clamped
+
+
+def _as_list(value: Any) -> list:
+    """Return ``value`` as a list, treating a single name as a list of one."""
+    return value if isinstance(value, list) else [value]
+
+
+def _warn_unknown_names(kind: str, names: list) -> None:
+    """Warn about template skill or agent names the local library does not have.
+
+    Only the local claude-global-library is checked; no network is used.
+
+    Args:
+        kind: "skill" or "agent".
+        names: Names taken from the template; duplicates and blanks are ignored.
+    """
+    wanted = list(dict.fromkeys(str(name) for name in names if name))
+    if not wanted:
+        return
+    try:
+        from sdlc_engine.standards.resolver import LocalSiblingAdapter, locate_library_root
+
+        root = locate_library_root()
+        if root is None:
+            _warn("claude-global-library not found; template %s names not checked" % kind)
+            return
+        adapter = LocalSiblingAdapter(root)
+        fetch = adapter.try_fetch_skill if kind == "skill" else adapter.try_fetch_agent
+        for name in wanted:
+            try:
+                found = fetch(name) is not None
+            except ValueError:
+                found = False
+            if not found:
+                _warn("template %s '%s' not found in claude-global-library" % (kind, name))
+    except Exception as exc:
+        _warn("template %s names not checked: %s" % (kind, exc))
+
+
 def orchestration_pre_analysis_node(state: FlowState) -> Dict[str, Any]:
     """Pre-analysis gate: call graph context scan.
 
@@ -38,7 +88,9 @@ def orchestration_pre_analysis_node(state: FlowState) -> Dict[str, Any]:
 
     2. Orchestration Template Fast-Path: if user provided
        --orchestration-template, inject pre-filled fields and route
-       directly to Step 8 (GitHub issue creation), bypassing Step 0.
+       directly to Step 2 (GitHub issue creation), skipping Step 0 and Step 1.
+       Unknown skill or agent names and an out-of-range complexity are warned
+       about, never blocked.
 
     Always fail-open: any exception returns empty metrics without blocking
     the pipeline.
@@ -54,14 +106,12 @@ def orchestration_pre_analysis_node(state: FlowState) -> Dict[str, Any]:
     }
 
     # --- 0. Orchestration Template Fast-Path (highest priority) ---
-    # If user provided --orchestration-template, bypass ALL LLM analysis (Step 0)
-    # and jump directly to Step 8 (GitHub issue creation).
     template = state.get("orchestration_template") or {}
     if template:
         try:
             # Map template fields -> FlowState step outputs
             result["step1_task_type"] = template.get("task_type", "General Task")
-            result["step1_complexity"] = int(template.get("complexity", 5))
+            result["step1_complexity"] = _clamp_complexity(int(template.get("complexity", 5)))
             result["step1_reasoning"] = template.get("reasoning", "Pre-filled via orchestration template")
             result["step1_tasks"] = {
                 "count": len(template.get("tasks", [])),
@@ -75,6 +125,8 @@ def orchestration_pre_analysis_node(state: FlowState) -> Dict[str, Any]:
             result["step1_agent"] = template.get("agent") or (template.get("agents") or [""])[0]
             result["step1_skills"] = template.get("skills") or ([template["skill"]] if template.get("skill") else [])
             result["step1_agents"] = template.get("agents") or ([template["agent"]] if template.get("agent") else [])
+            _warn_unknown_names("skill", [result["step1_skill"], *_as_list(result["step1_skills"])])
+            _warn_unknown_names("agent", [result["step1_agent"], *_as_list(result["step1_agents"])])
             # Skill/agent ready defaults (Steps 6 collapsed)
             result["step1_skill_ready"] = True
             result["step1_agent_ready"] = True
@@ -100,7 +152,7 @@ def orchestration_pre_analysis_node(state: FlowState) -> Dict[str, Any]:
             elapsed = (_t.time() - _start) * 1000
             result["pre_analysis_execution_time_ms"] = round(elapsed, 1)
             print(
-                "[PRE-ANALYSIS] TEMPLATE FAST-PATH: task_type=%s complexity=%d skill=%s agent=%s -> jumping to Step 8"
+                "[PRE-ANALYSIS] TEMPLATE FAST-PATH: task_type=%s complexity=%d skill=%s agent=%s -> skipping Step 0 and Step 1, going to Step 2"
                 % (result["step1_task_type"], result["step1_complexity"], result["step1_skill"], result["step1_agent"]),
                 file=sys.stderr,
             )
@@ -204,7 +256,7 @@ def route_pre_analysis(state: FlowState) -> str:
     """Route after orchestration_pre_analysis_node.
 
     TEMPLATE FAST-PATH (highest priority, template_fast_path=True):
-        -> "sdlc_step2_issue_tracking"  (GitHub issue creation, bypassing Step 0 entirely)
+        -> "sdlc_step2_issue_tracking"  (GitHub issue creation, skipping Step 0 and Step 1)
 
     Normal path:
         -> "sdlc_step0_project_context"  (pre-flight flow through Step 0)

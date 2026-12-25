@@ -1,7 +1,7 @@
 # System Requirements Analysis
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.7.15
+**Version:** 2.7.16
 **Date:** 2026-12-26
 **Author:** AI-Native SDLC Engine Team
 
@@ -1230,3 +1230,4 @@ User Prompt
 | 2026-12-25 | 2.7.13 | Code graph analysis policy matches behaviour (#401) | AC (Updated 2026-12-25): the code graph analysis SHALL be report only and SHALL NOT claim cycle detection or coupling reports; it SHALL be recomputed each run and SHALL NOT write into the analyzed project; when unavailable it SHALL log a warning and the combined score SHALL be the simple score rescaled to 1-25; files left out by the size and file-count limits SHALL be counted. The one analyzer is sdlc_engine/analysis/code_graph_analyzer.py; the two other paths named above are removed. tests/e2e/test_code_graph_analysis_policy.py passes. | Done |
 | 2026-12-26 | 2.7.14 | Cross-project patterns policy matches behaviour (#403) | AC (Updated 2026-12-26): pattern detection SHALL be report only and SHALL read only the current project in the pipeline; its names SHALL reach no prompt; patterns_detected, pattern_metadata (categories, pattern_count) and pattern_detection_available SHALL be set on a context cache hit and miss, with one detector call per run; manifest words SHALL match whole words only; kubernetes SHALL require a k8s or kubernetes folder or a YAML file with apiVersion and kind; other projects SHALL be read only by the manual --all-projects command. tests/e2e/test_cross_project_patterns_policy.py passes. | Done |
 | 2026-12-26 | 2.7.15 | Architecture script mapping policy matches behaviour (#405) | AC (Updated 2026-12-26): policy 13 SHALL be reference only; no script SHALL be claimed as mapped or resolved from task intent; the policy inventory SHALL name every script under scripts/architecture, sdlc_engine/nodes/architecture and sdlc_engine/context/architecture, and SHALL list as run by Level 1 the ones Level 1 executes. tests/e2e/test_architecture_script_mapping_policy.py passes. | Done |
+| 2026-12-26 | 2.7.16 | Decision engine policy matches behaviour (#408) | AC (Updated 2026-12-26): policy 14 SHALL be reference only and SHALL claim no decision engine; only a user-supplied orchestration template SHALL select the fast path; a template with an unknown skill or agent name or an out-of-range complexity SHALL warn and continue; the dry-run summary SHALL show complexity out of 10 and the saved prompt path; "Spring Boot" SHALL NOT score as "boot" in pattern routing. tests/e2e/test_decision_engine_policy.py passes. | Done |

@@ -249,7 +249,7 @@ class FlowState(TypedDict, total=False):
     pre_analysis_execution_time_ms: Optional[float]
     # Orchestration Template fast-path (--orchestration-template CLI flag)
     orchestration_template: Optional[Dict]  # Pre-filled template from prompt-generation-expert
-    template_fast_path: Optional[bool]  # True -> skip Steps 0-5, jump to Step 6
+    template_fast_path: Optional[bool]  # True -> skip Step 0 and Step 1, continue at Step 2
     step1_complexity_boosted: Optional[bool]  # True if boost was applied by call graph
     step1_complexity_boost_source: Optional[str]  # Source of boost: "call_graph"
 
@@ -470,6 +470,7 @@ class FlowState(TypedDict, total=False):
 
     # Step 7: Final Prompt Generation (PHASE 2A - Renamed from step6_prompt)
     step1_prompt_saved: bool  # Prompt successfully saved
+    step1_system_prompt_file: Optional[str]  # Where the execution prompt was written
     step1_prompt_file: Optional[str]  # Path to saved prompt
     step1_prompt_size: Optional[int]  # Size of prompt in bytes
     step1_execution_time_ms: Optional[float]

@@ -1,7 +1,7 @@
 {
   "_comment": "Orchestration Template — fill this using prompt-generation-expert, then pass via --orchestration-template",
   "_usage": "python scripts/3-level-flow.py --message='<task>' --orchestration-template=my_template.json",
-  "_saves": "~6 LLM calls (Steps 0-5 skipped, pipeline jumps to Step 6)",
+  "_saves": "Step 0 and Step 1 are skipped; the pipeline continues at Step 2",
 
   "version": "1.0",
 

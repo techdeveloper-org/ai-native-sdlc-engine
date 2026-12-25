@@ -3,7 +3,7 @@
 > **The Universal, Model-Agnostic Zero-Debt SDLC Automation Framework**
 > *Automate the entire software engineering lifecycle — from task planning to merged PR — with continuous technical debt auto-remediation across any AI model, IDE, terminal, or CI/CD pipeline.*
 
-**Version:** 2.7.15 | **Last Updated:** 2026-12-26
+**Version:** 2.7.16 | **Last Updated:** 2026-12-26
 
 [![Version](https://img.shields.io/badge/Version-2.1.1-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-green)](https://python.org)
@@ -29,7 +29,7 @@ Traditional AI coding assistants (Copilot, Cursor) operate line-by-line or funct
 The **AI-Native SDLC Engine** automates the entire lifecycle end-to-end:
 1. **Pre-Flight Guard**: Validates Unicode, UTF-8 encodings, and environment paths.
 2. **Codebase Archaeology & Call Graph Scan**: Builds a call graph (Python by AST; Java, TypeScript and Kotlin approximately, by regular expressions) to report callers, hot nodes and danger zones *before* changing code.
-3. **Adaptive Planning & Prompt Assembly**: Scores complexity on a 1–25 scale, detects fast-paths, and builds grounded multi-agent execution bundles.
+3. **Adaptive Planning & Prompt Assembly**: Scores complexity on a 1–25 scale, accepts a user-supplied fast-path template, and builds grounded multi-agent execution bundles.
 4. **Issue Lifecycle**: Opens tracked GitHub and Jira issues automatically.
 5. **Isolated Workspace**: Provisions feature branches (`feature/ISSUE-KEY`).
 6. **Strict Standards Enforcement**: Enforces clean architecture, design tokens, and Level 2.2 contract docstrings (zero noisy inline narration).
@@ -166,7 +166,7 @@ The table below provides a high-level summary of the 11 execution stages, their 
 |:---|:---|:---|:---|
 | **Stage 0 (Level 0)** | Pre-Flight Sanitization | Policies 1–4, 6 (Path, UTF-8, Unicode, Recovery, Context) | Clean workspace; backslash drive paths and `.py` UTF-8/BOM findings cleared or reported. Policy 6 is advice only and runs in Level 1. |
 | **Stage 1 (Level 1)** | Context & State Sync | Policies 5, 7–9 (History Count, Session, Budget, Context) | Session ID resolved. Policy 8 is guidance only: no spend cap. Policy 9 is report only. |
-| **Stage 2 (Level 2, Step 0)** | AST CallGraph Pre-Analysis | Policies 10–14 (CallGraph, CodeGraph, Patterns, Scripts, Decision Engine) | Callers of the files the task names reported with a low, medium or high risk. Circular dependencies are not detected. |
+| **Stage 2 (Level 2, Step 0)** | AST CallGraph Pre-Analysis | Policies 10–14 (CallGraph, CodeGraph, Patterns, Scripts, routing reference) | Callers of the files the task names reported with a low, medium or high risk. Circular dependencies are not detected. |
 | **Stage 3 (Level 2, Step 1)** | Planning & Model Routing | Policies 15–20 (Plan Mode, Breakdown, Models, Anti-Hallucination, Consultation, Prompt) | **BLOCKING**: Plan approved first, atomic subtasks in `task.md`, zero hallucinated APIs. |
 | **Stage 4 (Level 2, Steps 2-3)** | Workspace & Issue Lifecycle | Policies 21–25 (GitHub Issue, MCP, File Sandboxing, Progress, Failure KB) | **BLOCKING**: GitHub Issue `#N` linked, MCP servers verified, protected files locked. |
 | **Stage 5 (Level 2, Step 4)** | Implementation & DB Evolution | Policies 26–32 (Clean Arch, Tool Opt, Parallel, Docstrings, Standards, DB, Error Recovery) | Clean Architecture/SRP, Level 2.2 Docstrings, zero inline narration, expand-contract DB. |
@@ -218,9 +218,9 @@ The following sections explain the exact chronological execution order across ea
 | **11** | [`policies/code-graph-analysis-policy.md`](policies/code-graph-analysis-policy.md) | Report only | A size, density and fan-out based complexity score; no cycle detection, no coupling report, nothing blocked. | Complexity score [1-25] |
 | **12** | [`policies/cross-project-patterns-policy.md`](policies/cross-project-patterns-policy.md) | Report only | Report only: it detects technology names from the current project's files, and nothing uses them. Sibling repositories are not scanned. | `patterns_detected` |
 | **13** | [`policies/architecture-script-mapping-policy.md`](policies/architecture-script-mapping-policy.md) | Reference only (not enforced) | No script is mapped or resolved from task intent. The policy is an inventory of scripts. | None |
-| **14** | [`policies/intelligent-decision-engine-policy.md`](policies/intelligent-decision-engine-policy.md) | Decision Router | Evaluates task risk and complexity [1–25] to select fast-path vs full 10-stage governance pipeline. | Pipeline execution route |
+| **14** | [`policies/intelligent-decision-engine-policy.md`](policies/intelligent-decision-engine-policy.md) | Reference only (not enforced) | No decision engine. The fast path is chosen only by a user-supplied `--orchestration-template`; a score below 8 only skips the Step 0 call-graph scan; risk selects no route. | None |
 
-* **Gate Exit Criterion**: Blast radius quantified and complexity scored. Policy 12 adds no gate.
+* **Gate Exit Criterion**: Blast radius quantified and complexity scored. Policies 12-14 add no gate.
 
 #### Stage 3: Task Planning, Model Routing & Prompt Assembly (Level 2 Step 1, Steps 15–20)
 * **Chronological Position**: **Step 4 (T = 3)**. Formal planning, model assignment, and prompt generation.
@@ -397,7 +397,7 @@ python scripts/3-level-flow.py --invoked-by=run-pipeline \
 python scripts/3-level-flow.py --invoked-by=plan \
   --message="Design payment reconciliation service"
 
-# 4. Template Fast-Path (~0s instant planning skip)
+# 4. Template Fast-Path (your own template; skips Step 0 and Step 1)
 python scripts/3-level-flow.py --invoked-by=run-pipeline \
   --message="Add user audit export" \
   --orchestration-template=orchestration_template.example.json
@@ -488,7 +488,7 @@ The engine operates under **47 autonomous governance policies** housed in [`poli
 | [`policies/code-graph-analysis-policy.md`](policies/code-graph-analysis-policy.md) | Report only: a size, density and fan-out based complexity score; no cycle detection, no coupling report, nothing blocked. | A project with many files that import many names gets a higher score; a circular import is not reported. |
 | [`policies/architecture-script-mapping-policy.md`](policies/architecture-script-mapping-policy.md) | Reference only (not enforced): no script is mapped or resolved from task intent. | A task that needs a database migration gets no script picked or run for it. |
 | [`policies/cross-project-patterns-policy.md`](policies/cross-project-patterns-policy.md) | Report only: it detects technology names from the current project's files, and nothing uses them. Sibling repositories are not scanned. | A project whose `requirements.txt` lists `PyJWT` gets `jwt` in `patterns_detected`; no code or pattern is applied. |
-| [`policies/intelligent-decision-engine-policy.md`](policies/intelligent-decision-engine-policy.md) | Automated decision tree traversal for technology and framework choices. | Given an incoming task for a REST API, evaluates language, throughput, and existing repo stack to select Spring Boot vs FastAPI. |
+| [`policies/intelligent-decision-engine-policy.md`](policies/intelligent-decision-engine-policy.md) | Reference only: the decision tree matches keywords in the task text only and may return `unresolved`; it reads neither the repo stack nor throughput. | A task naming mobile work can resolve to the Mobile App pattern; a task whose words match no pattern stays `unresolved`. |
 
 ### 3. Planning, Task Breakdown & Model Routing (7 Policies)
 

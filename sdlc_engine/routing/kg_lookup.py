@@ -47,6 +47,8 @@ _MIN_SCORE = 1
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
+_SPRING_BOOT_RE = re.compile(r"\bspring[\s_-]*boot\b")
+
 _STOPWORDS = frozenset(
     {
         "a",
@@ -108,8 +110,11 @@ _STOPWORDS = frozenset(
 def _tokenize(text: str) -> "set[str]":
     """Lowercase-tokenize ``text`` into alphanumeric words, dropping stopwords
     and words shorter than 3 characters.
+
+    "Spring Boot" is one token, so its "boot" does not score against the
+    boot-architecture pattern.
     """
-    tokens = _TOKEN_RE.findall((text or "").lower())
+    tokens = _TOKEN_RE.findall(_SPRING_BOOT_RE.sub("springboot", (text or "").lower()))
     return {t for t in tokens if len(t) >= 3 and t not in _STOPWORDS}
 
 
