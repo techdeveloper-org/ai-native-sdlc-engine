@@ -320,7 +320,7 @@ def run_basic_scan(
         rel_path = str(file_path.relative_to(root_path))
 
         try:
-            source = file_path.read_text(encoding="utf-8", errors="replace")
+            source = file_path.read_text(encoding="utf-8-sig", errors="replace")
         except Exception as exc:
             logger.debug("Could not read %s: %s", file_path, exc)
             continue

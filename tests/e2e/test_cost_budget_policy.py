@@ -1,8 +1,9 @@
 """What policies/cost-and-token-budget-policy.md says happens, on the real full-mode graph.
 
 Each test runs the compiled graph in a child process with ``LLM_PROVIDER=claude_cli``
-and a stand-in ``claude`` executable on PATH, so the real provider, step 4 and the
-auto-fixer do the work. Nothing calls a network or a model and no key is passed on.
+(one uses ``auto``) and a stand-in ``claude`` executable on PATH, so the real provider,
+step 4 and the auto-fixer do the work. Nothing leaves the machine or calls a model, and
+no real key is passed on.
 """
 
 import json
@@ -10,6 +11,8 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -26,6 +29,13 @@ import json, os, sys
 prompt = sys.stdin.buffer.read().decode("utf-8")
 with open(os.environ["FAKE_CALLS"], "a", encoding="utf-8") as handle:
     handle.write(json.dumps({"argv": sys.argv[1:], "stdin": prompt, "api_key": "ANTHROPIC_API_KEY" in os.environ}) + chr(10))
+for name in filter(None, os.environ.get("FAKE_BOM", "").split(os.pathsep)):
+    if "opus" in sys.argv:
+        with open(name, "rb+") as handle:
+            body = handle.read()
+            if not body.startswith(b"\\xef\\xbb\\xbf"):
+                handle.seek(0)
+                handle.write(b"\\xef\\xbb\\xbf" + body)
 for name in os.environ["FAKE_FILES"].split(","):
     print("File: " + name)
 print("done")
@@ -173,7 +183,8 @@ def _run(
     )
     assert done.returncode == 0, done.stderr[-3000:]
     calls_file = tmp_path / "calls.jsonl"
-    calls = [json.loads(line) for line in calls_file.read_text(encoding="utf-8").splitlines()]
+    lines = calls_file.read_text(encoding="utf-8").splitlines() if calls_file.exists() else []
+    calls = [json.loads(line) for line in lines]
     return project, json.loads(out.read_text(encoding="utf-8")), calls
 
 
@@ -339,6 +350,12 @@ def test_claude_cli_only_still_hands_an_api_key_to_claude(tmp_path: Path, given:
     if billed:
         assert "`ANTHROPIC_API_KEY` must also be unset" in spend
         assert "`anthropic.api_key`" in spend
+    example = (_ROOT / ".env.example").read_text(encoding="utf-8")
+    section = example.split("# --- Claude CLI")[1].split("# --- Anthropic API")[0]
+    assert "bills ANTHROPIC_API_KEY when it is set" in section
+    assert "subscription via" not in example
+    help_text = (_ROOT / "sdlc_engine" / "shared" / "errors" / "error_messages.py").read_text(encoding="utf-8")
+    assert "uses your Anthropic subscription" not in help_text
 
 
 _HEADER = b"# -*- coding: cp1252 -*-\r\n"
@@ -365,3 +382,108 @@ def test_cp1252_module_with_nothing_to_fix_is_left_byte_for_byte(tmp_path: Path)
 
     assert (project / "app.py").read_bytes() == source
     assert not (project / "app.py.bak").exists()
+
+
+class _StandInApi(BaseHTTPRequestHandler):
+    """A loopback stand-in for the OpenAI chat completions API that records each path."""
+
+    paths: list = []
+
+    def do_POST(self) -> None:
+        """Answer any request with a reply that names app.py as modified."""
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.paths.append(self.path)
+        message = {"role": "assistant", "content": "File: app.py\ndone"}
+        reply = {
+            "id": "chatcmpl-1",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "stand-in",
+            "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+        }
+        body = json.dumps(reply).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args: object) -> None:
+        """Keep the server quiet."""
+
+
+@pytest.mark.parametrize("with_key", [True, False], ids=["paid-api-configured", "no-key"])
+def test_auto_uses_a_configured_paid_api_before_the_cli_as_documented(tmp_path: Path, with_key: bool) -> None:
+    """``auto`` sends step 4 to a configured API, else to the CLI, in the order .env.example gives."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _StandInApi)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    _StandInApi.paths = []
+    extra = {"LLM_PROVIDER": "auto", "OPENAI_BASE_URL": "http://127.0.0.1:%d/v1" % server.server_port}
+    if with_key:
+        extra["OPENAI_API_KEY"] = _STAND_IN
+    try:
+        _, _, calls = _run(tmp_path, {"app.py": "x = 1\n"}, extra=extra)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert bool(_StandInApi.paths) == with_key
+    assert bool(_implementation_calls(calls)) != with_key
+    example = (_ROOT / ".env.example").read_text(encoding="utf-8")
+    assert "gemini -> anthropic -> openai -> claude_cli -> ollama" in example
+
+
+_BOM = b"\xef\xbb\xbf"
+
+
+def _run_adding_marks(tmp_path: Path, files: dict) -> tuple:
+    """Run the graph with the stand-in claude putting a BOM on every file during step 4.
+
+    Pre-flight strips a mark that is there before the run, so it has to arrive later.
+
+    Args:
+        tmp_path: Temporary directory.
+        files: Source bytes by file name, without a mark.
+
+    Returns:
+        tuple: Project folder and graph report.
+    """
+    marked = os.pathsep.join(str(tmp_path / "project" / name) for name in files)
+    project, report, _ = _run(tmp_path, files, reported=tuple(files), extra={"FAKE_BOM": marked})
+    return project, report
+
+
+def test_auto_fix_treats_a_bom_file_like_any_other_and_keeps_the_mark(tmp_path: Path) -> None:
+    """A BOM does not stop the three fixes, including a deletion of the first line."""
+    files = {
+        "bare.py": b"try:\r\n    pass\r\nexcept:\r\n    pass\r\n",
+        "cred.py": b'import os\npassword = "hunter22"\nprint(password)\n',
+        "imports.py": b"import json\nimport sys\nprint(sys.argv[0])\n",
+    }
+    project, report = _run_adding_marks(tmp_path, files)
+
+    fixed = {
+        "bare.py": files["bare.py"].replace(b"except:", b"except Exception:"),
+        "cred.py": files["cred.py"].replace(b'"hunter22"', b'os.environ.get("PASSWORD", "")'),
+        "imports.py": b"import sys\nprint(sys.argv[0])\n",
+    }
+    for name, source in fixed.items():
+        assert (project / name).read_bytes() == _BOM + source, name
+        assert _runs(project / name) == "", name
+    assert report["kept"]["files_changed"] == sorted(files)
+    assert report["kept"]["findings_remaining"] == 0
+
+
+def test_bom_file_with_nothing_safe_to_fix_is_left_byte_for_byte(tmp_path: Path) -> None:
+    """A used import stays and a credential with no ``import os`` is only reported."""
+    files = {
+        "clean.py": b"import sys\r\nprint(sys.argv[0])\r\n",
+        "cred.py": b'password = "hunter22"\nprint(password)\n',
+    }
+    project, report = _run_adding_marks(tmp_path, files)
+
+    for name, source in files.items():
+        assert (project / name).read_bytes() == _BOM + source, name
+        assert not (project / (name + ".bak")).exists(), name
+    assert report["kept"]["files_changed"] == []
+    assert report["kept"]["files_with_findings_left"] == ["cred.py"]

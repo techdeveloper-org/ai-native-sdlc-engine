@@ -707,9 +707,14 @@ For more help on a specific topic:
 _LLM_HELP = """
 LLM Provider Setup Help
 
-The pipeline supports two LLM providers (in auto-fallback order):
-  1. claude_cli  - Claude Code CLI (uses your Anthropic subscription)
-  2. anthropic   - Anthropic API direct (needs ANTHROPIC_API_KEY)
+LLM_PROVIDER=auto tries every configured provider in this order:
+  1. gemini      - Google Gemini API, paid (needs GEMINI_API_KEY or GOOGLE_API_KEY)
+  2. anthropic   - Anthropic API direct, paid (needs ANTHROPIC_API_KEY)
+  3. openai      - OpenAI API direct, paid (needs OPENAI_API_KEY)
+  4. claude_cli  - Claude Code CLI (bills ANTHROPIC_API_KEY when set, even when
+                   LLM_PROVIDER=claude_cli; unset it to use a subscription)
+  5. ollama      - Local Ollama daemon
+There is no spend cap.
 
 Configuration:
   LLM_PROVIDER=auto          # auto-detect available providers (default)

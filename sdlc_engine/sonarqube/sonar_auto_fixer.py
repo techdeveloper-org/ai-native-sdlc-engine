@@ -550,6 +550,8 @@ def apply_template_fix(
         new_lines = original_lines[:idx] + [new_line] + original_lines[idx + 1 :]
 
     new_text = "".join(new_lines)
+    if original_text.startswith("\ufeff") and not new_text.startswith("\ufeff"):
+        new_text = "\ufeff" + new_text
 
     # Verify parse (Python files only)
     if p.suffix == ".py":
@@ -866,15 +868,16 @@ def _read_source(file_path: str) -> str:
 
 
 def _printable(text: str) -> str:
-    """Replace surrogate-escaped bytes so the text can be parsed.
+    """Replace surrogate-escaped bytes and drop a UTF-8 BOM so the text can be parsed.
 
     Args:
         text: Source decoded with ``errors="surrogateescape"``.
 
     Returns:
-        The same lines, with U+FFFD where a byte was not UTF-8.
+        The same lines, with U+FFFD where a byte was not UTF-8 and without a
+        leading byte order mark, which ``ast.parse`` rejects.
     """
-    return text.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="replace")
+    return text.encode("utf-8", errors="surrogateescape").decode("utf-8-sig", errors="replace")
 
 
 def _extract_var_name(source_line: str) -> str:

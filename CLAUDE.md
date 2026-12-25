@@ -160,7 +160,7 @@ Level 2: SDLC Execution Core (9 active steps: Steps 0-8)
 |   +-- github_operations/  github_pr_workflow/  helpers/   # GitHub + PR workflow helpers
 +-- policies/03-execution-system/failure-prevention/  # failure-kb.json only (read by hooks/pre_tool_enforcer/policies/failure_kb.py); the historical 00-auto-fix/01-sync/02-standards/testing subtrees do not exist on disk -- standards live only in ~/.claude/rules/ (no repo copy, #320)
 +-- k8s/                              # Kubernetes manifests (deployment, service, hpa, configmap, secret)
-+-- tests/                            # 134 test files (115 unit, 5 integration, 13 e2e, 1 load)
++-- tests/                            # 135 test files (115 unit, 5 integration, 14 e2e, 1 load)
 +-- docs/                             # ALL documentation, segregated by kind -- see docs/README.md for the index
 |   +-- policies/ (46)                # pipeline policy documentation. NOT a mirror of ~/.claude/policies/ -- see the note below
 |   +-- architecture/ (17)            # ADRs, pipeline/level design, flow diagrams, orchestration prompt

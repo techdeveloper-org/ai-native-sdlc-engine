@@ -77,8 +77,10 @@ The fixer runs after every Step 4 pass that reports modified files (not in a dry
     the variable, and the old secret stays in the `.bak` file and in git history.
 - Everything else is reported and never edited, including `eval`, `exec`, TODO comments,
   a credential with no `import os` above it, and an import of several names on one line.
-- The rest of an edited file is kept byte for byte, including line endings and text
-  that is not UTF-8.
+- The rest of an edited file is kept byte for byte, including line endings, text
+  that is not UTF-8 and a UTF-8 byte order mark. A file that starts with that mark is
+  checked and fixed like any other. (The pre-flight check removes the mark at the start of
+  a run, so here this concerns a file that gains one during Step 4.)
 - It only rescans the files named by its first scan, so it does not go on to edit other
   files in the project.
 - **Limit:** at most 2 iterations per Step 4 pass (up to 10 findings each). A failing
