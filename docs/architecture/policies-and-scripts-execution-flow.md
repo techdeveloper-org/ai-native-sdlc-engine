@@ -255,6 +255,10 @@ Exit: ALLOW or BLOCK with reason
 ```
 
 ### **PostToolUse Hook (post-tool-tracker.py):**
+
+Not registered since v2.0.0 (ADR-006): the hook never runs, so it counts no task, closes no
+issue and does none of the other steps below. The list is kept as history.
+
 ```
 AFTER Write/Edit/Bash/TaskCreate/Skill:
 

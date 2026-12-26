@@ -219,6 +219,10 @@ def test_documents_and_the_plan_command_promise_no_breakdown() -> None:
     stale = ("Break into tasks", "Check TaskCreate called (Step 1)", "Verify task,", "task completed")
     stale += ("Task not tracked", "3 tasks, 5 commits", "Step 1 (Task): 2 scripts")
     assert [claim for claim in stale if claim in flow] == []
+    sections = {part.split(" ", 1)[0]: part.split("```", 1)[0] for part in flow.split("### **")[1:]}
+    for hook in ("PreToolUse", "PostToolUse"):
+        assert "Not registered since v2.0.0" in sections[hook], hook
+    assert "Not registered" not in sections["Stop"]
     assert "TODO Decomposition -> Execution" not in (_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     assert "decompose" not in read["plugin/commands/plan.md"].lower()
     assert "Analyse and decompose" not in read["README.md"]
