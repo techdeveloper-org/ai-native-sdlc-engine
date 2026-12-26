@@ -578,6 +578,7 @@ class FlowState(TypedDict, total=False):
     step8_summary: Optional[Dict]  # Execution summary
     step8_status: Optional[str]  # Summary generation status
     step8_voice_sent: Optional[bool]  # Voice notification sent
+    step8_summary_saved: Optional[bool]  # execution-summary.txt written by Step 8
     step8_execution_time_ms: Optional[float]
     step8_error: Optional[str]
 

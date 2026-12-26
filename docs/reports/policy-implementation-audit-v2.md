@@ -75,6 +75,10 @@ architect rulings on 2026-08-02 and are labelled as rulings, not as findings (se
 
 Sorted alphabetically by policy filename, case-insensitive.
 
+> **Note on row 35 (2026-12-26):** `task-phase-enforcement-policy.md` is now advisory (#410). The
+> enforcement point cited in the row never blocks: the hook is unregistered and its dispatcher cannot
+> call that check.
+
 > **Note on row 22 (2026-12-26):** `intelligent-decision-engine-policy.md` was rewritten as a
 > reference-only description of the routes that exist (#408). It was not deleted.
 

@@ -45,14 +45,16 @@ The summary dict aggregates from ALL steps:
 | `pr_merged` | Step 11 | Whether PR was merged |
 | `files_modified` | Step 10 | Count of modified files |
 | `modified_files_list` | Step 10 | File paths (capped at 20) |
-| `status` | Computed | Always "COMPLETED" |
+| `status` | Computed | Run verdict: "OK", "PARTIAL", "FAILED" or "BLOCKED" |
+| `warnings` | Computed | One entry per step whose status is "ERROR" |
 | `timestamp` | Generated | ISO format timestamp |
 
 ### 14.2 Summary File
 
 ALWAYS saved to session folder as `execution-summary.txt`:
 - Uses `_build_summary_text()` helper for formatted output
-- Includes all summary fields in human-readable format
+- The first line is the pipe-separated quick summary the Stop hook reads
+- Includes the summary fields in human-readable format
 - Saved with UTF-8 encoding
 - If session folder is unavailable: Log warning, do NOT error
 

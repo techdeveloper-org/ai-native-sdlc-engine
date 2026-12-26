@@ -78,7 +78,7 @@ Auto-generated from `src/mcp/*_mcp_server.py` via `scripts/generate-mcp-docs.py`
 | Tool | Description | Parameters |
 |------|-------------|------------|
 | `validate_tool_call` | Run all policy checks for a tool call. Returns allow/block decision. | tool_name, tool_input |
-| `check_task_breakdown` | Check if task breakdown is pending for current session. | - |
+| `check_task_breakdown` | Check if task breakdown is pending for current session. Inactive: nothing writes the flag. | - |
 | `check_skill_selected` | Check if skill/agent selection is pending for current session. | - |
 | `check_level_completion` | Check if pipeline levels are complete in flow-trace. | level |
 | `get_enforcer_state` | Get current enforcer state snapshot (all flags + flow-trace status). | - |
