@@ -237,11 +237,58 @@ def step7_project_documentation_update(state: FlowState) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def failed_step_keys(state: FlowState) -> list:
+    """Return the state keys of every step status that reads ERROR."""
+    return [key for key, value in state.items() if key.endswith("_status") and value == "ERROR"]
+
+
+def determine_final_status(state: FlowState) -> str:
+    """Return the run verdict shared by the output node and the Step 8 summary.
+
+    Args:
+        state: Pipeline state.
+
+    Returns:
+        str: BLOCKED, FAILED, PARTIAL or OK.
+    """
+    if state.get("preflight_status") == "BLOCKED":
+        return "BLOCKED"
+    if failed_step_keys(state):
+        return "FAILED"
+    if state.get("warnings") or state.get("preflight_status") == "FAILED":
+        return "PARTIAL"
+    return "OK"
+
+
+def format_quick_summary(state: FlowState, final_status: str) -> str:
+    """Return the one-line, pipe-separated summary that the Stop hook parses.
+
+    Args:
+        state: Pipeline state.
+        final_status: Verdict from determine_final_status().
+
+    Returns:
+        str: A single line without a trailing newline.
+    """
+    import datetime as _dt
+
+    return (
+        f"Pipeline: {final_status} | "
+        f"Task: {state.get('step1_task_type', '?')} | "
+        f"Complexity: {state.get('step1_complexity', '?')}/10 | "
+        f"Skill: {state.get('step1_skill', 'none')} | "
+        f"Agent: {state.get('step1_agent', 'none')} | "
+        f"Framework: {state.get('detected_framework', '?')} | "
+        f"Time: {_dt.datetime.now().strftime('%H:%M:%S')}"
+    )
+
+
 def _build_summary_text(summary: dict, state: FlowState) -> str:
     """Build human-readable summary text for saving to the session directory."""
     import datetime as _dt
 
     lines = [
+        format_quick_summary(state, summary.get("status", "UNKNOWN")),
         "=" * 60,
         "  PIPELINE EXECUTION SUMMARY",
         "=" * 60,
@@ -316,6 +363,11 @@ def step8_final_summary_generation(state: FlowState) -> Dict[str, Any]:
             state.get("step4_implementation_status"),
         )
 
+        warnings = ["Step 4 (implementation) failed"] if step4_failed else []
+        warnings += [
+            "%s is ERROR" % key for key in failed_step_keys(state) if not (step4_failed and key.startswith("step4_"))
+        ]
+
         summary = {
             "task_type": task_type,
             "complexity": complexity,
@@ -328,8 +380,8 @@ def step8_final_summary_generation(state: FlowState) -> Dict[str, Any]:
             "pr_merged": pr_merged,
             "files_modified": len(modified_files),
             "modified_files_list": modified_files[:20],
-            "status": "COMPLETED",
-            "warnings": ["Step 4 (implementation) failed"] if step4_failed else [],
+            "status": determine_final_status(state),
+            "warnings": warnings,
             "timestamp": _dt.datetime.now().isoformat(),
         }
 

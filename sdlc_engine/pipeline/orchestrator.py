@@ -118,6 +118,7 @@ from .subgraph import (
     step7_docs_update_node,
     step8_final_summary_node,
 )
+from sdlc_engine.nodes.closure_docs_summary_implementation import determine_final_status, format_quick_summary
 
 logger = get_logger(__name__)
 
@@ -328,19 +329,7 @@ def output_node(state: FlowState) -> dict:
     save_workflow_memory(state)
 
     # Determine final status based on actual step results (not just errors list)
-    if state.get(StepKeys.PREFLIGHT_STATUS) == "BLOCKED":
-        final_status = "BLOCKED"
-    else:
-        step_failures = []
-        for key, val in state.items():
-            if key.endswith("_status") and isinstance(val, str) and val == "ERROR":
-                step_failures.append(key)
-        if step_failures:
-            final_status = "FAILED"
-        elif state.get(StepKeys.WARNINGS) or state.get(StepKeys.PREFLIGHT_STATUS) == "FAILED":
-            final_status = "PARTIAL"
-        else:
-            final_status = "OK"
+    final_status = determine_final_status(state)
 
     # Save detailed pipeline execution log to session folder
     _save_pipeline_execution_log(state, final_status)
@@ -350,17 +339,7 @@ def output_node(state: FlowState) -> dict:
         session_dir = state.get(StepKeys.SESSION_DIR) or state.get(StepKeys.SESSION_PATH, "")
         if session_dir:
             try:
-                from datetime import datetime
-
-                quick_summary = (
-                    f"Pipeline: {final_status} | "
-                    f"Task: {state.get(StepKeys.TASK_TYPE, '?')} | "
-                    f"Complexity: {state.get(StepKeys.COMPLEXITY, '?')}/10 | "
-                    f"Skill: {state.get(StepKeys.SKILL, 'none')} | "
-                    f"Agent: {state.get(StepKeys.AGENT, 'none')} | "
-                    f"Framework: {state.get(StepKeys.DETECTED_FRAMEWORK, '?')} | "
-                    f"Time: {datetime.now().strftime('%H:%M:%S')}"
-                )
+                quick_summary = format_quick_summary(state, final_status)
                 summary_file = Path(session_dir) / "execution-summary.txt"
                 summary_file.write_text(quick_summary, encoding="utf-8")
             except OSError as exc:

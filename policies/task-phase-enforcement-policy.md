@@ -20,6 +20,16 @@ step or a merge because of this policy.
 - When Step 4 failed, Step 5 adds a warning to `step5_review_issues` and Step 8
   adds one to the final summary. Routing and merge behaviour do not change.
   A dry run skips Step 4, which is not a failure, so it adds no warning.
+- In full mode the Step 8 `execution-summary.txt` reports the run verdict
+  (`OK`, `PARTIAL`, `FAILED` or `BLOCKED`) and warns about each step whose status
+  is `ERROR`.
+- Before an auto merge, Step 5 runs its own pre-merge check (layer 4 of
+  `check_merge_conflicts_bulletproof`). It is meant to run the project's tests or
+  compile it and to leave the pull request unmerged on failure. It is broken
+  (#412): it runs `git bash -c ...`, which git rejects, so it refuses the auto
+  merge for every project it detects as Python, Java, Node.js, Go or Rust,
+  whether or not the tests pass. It does not check other project types. The pull
+  request is still created and the later steps still run.
 - The quality gate runs after the pull request and merge call. It does not run
   the project's tests or compile it.
 

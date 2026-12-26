@@ -46,6 +46,8 @@ class GitHub:
 
     def step5_create_pull_request(self, **kwargs):
         seen["auto_merge"].append(kwargs["auto_merge"])
+        if os.environ.get("FAKE_PR_FAILS"):
+            return {"success": False, "error": "no PR"}
         return {"success": True, "pr_number": 1, "pr_url": "u", "merged": True}
 
     def step6_close_issue(self, **kwargs):
@@ -74,13 +76,14 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 """
 
 
-def _run(tmp_path: Path, reply: str, *flags: str) -> tuple:
+def _run(tmp_path: Path, reply: str, *flags: str, pr_fails: bool = False) -> tuple:
     """Run Steps 0-8 on a throwaway repository with no remote.
 
     Args:
         tmp_path: Temporary directory holding home, library and project.
         reply: Model reply for Step 4; empty makes Step 4 fail.
         flags: Extra command line flags for the entry point.
+        pr_fails: Make the pull request call in Step 5 report failure.
 
     Returns:
         tuple: What the launcher recorded, and the final summary text.
@@ -107,6 +110,7 @@ def _run(tmp_path: Path, reply: str, *flags: str) -> tuple:
         CLAUDE_HOOK_MODE="0",
         FAKE_SEEN=str(tmp_path / "seen.json"),
         FAKE_REPLY=reply,
+        FAKE_PR_FAILS="1" if pr_fails else "",
     )
     argv = [
         sys.executable,
@@ -144,6 +148,19 @@ def test_a_failed_step_4_is_warned_about_and_nothing_is_blocked(tmp_path: Path) 
     assert seen["auto_merge"] == [True]
     assert any(issue.startswith(_FAILED) for issue in seen["issues"])
     assert "WARNING: Step 4 (implementation) failed" in summary
+    assert summary.startswith("Pipeline: FAILED | Task: ")
+    assert "  Status: FAILED" in summary
+
+
+def test_a_failure_outside_step_4_is_not_reported_as_completed(tmp_path: Path) -> None:
+    """A failed pull request leaves the run verdict FAILED and names the step."""
+    seen, summary = _run(tmp_path, "Nothing needs to change.", pr_fails=True)
+
+    assert seen["step4"] != "ERROR"
+    assert summary.startswith("Pipeline: FAILED | Task: ")
+    assert "  WARNING: step5_status is ERROR" in summary
+    assert "  Status: FAILED" in summary
+    assert "COMPLETED" not in summary
 
 
 def test_a_successful_step_4_is_not_warned_about(tmp_path: Path) -> None:
@@ -154,6 +171,9 @@ def test_a_successful_step_4_is_not_warned_about(tmp_path: Path) -> None:
     assert seen["auto_merge"] == [True]
     assert not any(issue.startswith(_FAILED) for issue in seen["issues"] or [])
     assert "Step 4 (implementation) failed" not in summary
+    assert summary.startswith("Pipeline: OK | Task: ")
+    assert "  Status: OK" in summary
+    assert "  WARNING:" not in summary
 
 
 def test_a_dry_run_that_skips_step_4_is_not_called_a_failure(tmp_path: Path) -> None:
@@ -194,5 +214,7 @@ def test_policy_and_readme_promise_no_gate() -> None:
 
     assert "**Enforcement level:** ADVISORY" in policy
     assert "BLOCKING" not in policy
+    assert "check_merge_conflicts_bulletproof" in policy
+    assert "#412" in policy
     assert len(rows) == 2
     assert not any("BLOCKING" in row or "STRICT PLAN MODE" in row or "Blocks the engine" in row for row in rows)
