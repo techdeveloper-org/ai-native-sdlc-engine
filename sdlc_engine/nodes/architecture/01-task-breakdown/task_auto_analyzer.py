@@ -1,12 +1,14 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-Task Auto-Analyzer (Phase 4)
-Fully automatic task breakdown without user input
+Task Auto-Analyzer: splits a message into a task list.
 
-PHASE 4 AUTOMATION - FULL AUTO TASK BREAKDOWN
+Nothing in the engine calls this file; it can only be run by hand.
 
-Invoked by: sdlc_pipeline/steps/step1_task_analysis.py via call_execution_script("task_auto_analyzer", args)
+If it is ever wired up, it must not call llm_call first, as main() does: that
+goes to the claude CLI or the Anthropic API, which the plugin and MCP product
+must not require. Its keyword fallback returns placeholder tasks such as
+"Create A controller" for "add a new feature".
 """
 
 import json

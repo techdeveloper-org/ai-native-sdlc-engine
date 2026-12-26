@@ -99,10 +99,9 @@ Step 0: Prompt Generation
 ├─ scripts/00-prompt-generation/prompt-generator.py
 └─ OUTPUT: Structured prompt with context
 
-Step 1: Task Breakdown
+Step 1: Task Breakdown (guidance only, nothing runs)
 ├─ automatic-task-breakdown-policy.md
-├─ scripts/01-task-breakdown/task-auto-tracker.py
-└─ OUTPUT: Phases + task list
+└─ OUTPUT: none; the engine creates no tasks
 
 Step 2: Plan Mode Decision
 ├─ auto-plan-mode-suggestion-policy.md
@@ -209,7 +208,7 @@ Failure Prevention:
 | cross-project-patterns-policy.md | "Detect & replicate" | detect-patterns.py | Finds patterns |
 | common-standards-policy.md | "Follow 65 rules" | common-standards-enforcer.py | Validates all |
 | prompt-generation-policy.md | "Generate prompts" | prompt-generator.py | Creates prompts |
-| automatic-task-breakdown-policy.md | "Break into tasks" | task-auto-tracker.py | Task structure |
+| automatic-task-breakdown-policy.md | Guidance, not enforced | none | none |
 | intelligent-model-selection-policy.md | "Choose right model" | intelligent-model-selector.py | Haiku/Sonnet/Opus |
 | auto-skill-agent-selection-policy.md | "Find skill" | auto-skill-agent-selector.py | Selects skill |
 | tool-usage-optimization-policy.md | "Save tokens" | tool-usage-optimizer.py | Optimizes calls |

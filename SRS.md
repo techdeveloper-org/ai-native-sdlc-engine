@@ -1,7 +1,7 @@
 # System Requirements Analysis
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.7.17
+**Version:** 2.7.18
 **Date:** 2026-12-26
 **Author:** AI-Native SDLC Engine Team
 
@@ -1232,3 +1232,4 @@ User Prompt
 | 2026-12-26 | 2.7.15 | Architecture script mapping policy matches behaviour (#405) | AC (Updated 2026-12-26): policy 13 SHALL be reference only; no script SHALL be claimed as mapped or resolved from task intent; the policy inventory SHALL name every script under scripts/architecture, sdlc_engine/nodes/architecture and sdlc_engine/context/architecture, and SHALL list as run by Level 1 the ones Level 1 executes. tests/e2e/test_architecture_script_mapping_policy.py passes. | Done |
 | 2026-12-26 | 2.7.16 | Decision engine policy matches behaviour (#408) | AC (Updated 2026-12-26): policy 14 SHALL be reference only and SHALL claim no decision engine; only a user-supplied orchestration template SHALL select the fast path; a template with an unknown skill or agent name or an out-of-range complexity SHALL warn and continue; the dry-run summary SHALL show complexity out of 10 and the saved prompt path; "Spring Boot" SHALL NOT score as "boot" in pattern routing. tests/e2e/test_decision_engine_policy.py passes. | Done |
 | 2026-12-26 | 2.7.17 | Task and phase policy matches behaviour (#410) | AC (Updated 2026-12-26): policy 15 SHALL be advisory and SHALL claim no plan mode, approval step or blocked step; a failed Step 4 SHALL leave routing and auto merge unchanged and SHALL add a warning to step5_review_issues and to the final summary, and a dry run that skips Step 4 SHALL add neither; the full-mode summary SHALL report the run verdict and each failed step; the policy SHALL describe the Step 5 pre-merge check and its defect (#412); the hooks SHALL stay unregistered and their checks SHALL be described as inactive. tests/e2e/test_task_phase_policy.py passes. | Done |
+| 2026-12-26 | 2.7.18 | Task breakdown policy matches behaviour (#413) | AC (Updated 2026-12-26): policy 16 SHALL be guidance only and the engine SHALL create and track no tasks; template tasks SHALL become the issue checklist, labelled by description, name, title or id, with empty entries skipped and entries beyond 10 counted; the FR-17 plan entry point SHALL analyse and assemble the orchestration prompt and SHALL claim no decomposition; step1_task_count without a template is a placeholder of 1. tests/e2e/test_task_breakdown_policy.py passes. | Done |

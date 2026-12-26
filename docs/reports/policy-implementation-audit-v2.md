@@ -75,6 +75,9 @@ architect rulings on 2026-08-02 and are labelled as rulings, not as findings (se
 
 Sorted alphabetically by policy filename, case-insensitive.
 
+> **Note on row 3 (2026-12-26):** `automatic-task-breakdown-policy.md` is now guidance, not
+> enforced. The enforcement point cited in the row never blocks: the hook is unregistered.
+
 > **Note on row 35 (2026-12-26):** `task-phase-enforcement-policy.md` is now advisory (#410). The
 > enforcement point cited in the row never blocks: the hook is unregistered and its dispatcher cannot
 > call that check.

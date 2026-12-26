@@ -1,7 +1,7 @@
 """Explicit slash-command entry points into the SDLC pipeline (SRS FR-17 / PRD FR-7).
 
 Six entry points are named by the source documents as PHASES, not as command
-names: plan/decompose, implement, review, document, release, plus one command
+names: plan, implement, review, document, release, plus one command
 that runs Steps 0 through 8 end to end. This module is the single place where
 those phases are bound to concrete command names, to the pipeline steps each
 one owns, and to the dispatch that reaches them.
@@ -104,7 +104,7 @@ PHASE_COMMANDS = ("plan", "implement", "review", "document", "release")
 
 COMMAND_PLANS = {
     "plan": {
-        "phase": "plan/decompose",
+        "phase": "plan",
         "steps": (0, 1),
         "stop_after": 3,
         "dry_run": True,

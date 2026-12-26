@@ -1,7 +1,7 @@
 # AI-Native SDLC Engine - Project Context
 
 **Project:** AI-Native SDLC Engine
-**Version:** 2.7.17
+**Version:** 2.7.18
 **Type:** LangGraph Orchestration Pipeline with Call Graph Intelligence + Template Fast-Path
 **Last Updated:** 2026-12-26
 
@@ -20,8 +20,8 @@ AI-Native SDLC Engine is a 3-level LangGraph-based orchestration pipeline for au
 | **Status** | Active Development |
 | **Primary Location** | sdlc_engine/ |
 | **MCP Servers** | 13 servers -- all in separate repos under [techdeveloper-org](https://github.com/orgs/techdeveloper-org/repositories); 1 in-engine copy in sdlc_engine/mcp/ |
-| **Total Python Files** | ~280 (sdlc_engine/); 541 repo-wide |
-| **Test Files** | 142 (115 unit, 5 integration, 21 e2e, 1 load) |
+| **Total Python Files** | ~280 (sdlc_engine/); 542 repo-wide |
+| **Test Files** | 143 (115 unit, 5 integration, 22 e2e, 1 load) |
 | **Call Graph** | 578 classes, 3,985 methods, 4 languages (Python/Java/TS/Kotlin) |
 
 ---
@@ -160,7 +160,7 @@ Level 2: SDLC Execution Core (9 active steps: Steps 0-8)
 |   +-- github_operations/  github_pr_workflow/  helpers/   # GitHub + PR workflow helpers
 +-- policies/03-execution-system/failure-prevention/  # failure-kb.json only (nothing reads this copy; the unregistered hook reads the one under scripts/architecture/); the historical 00-auto-fix/01-sync/02-standards/testing subtrees do not exist on disk -- standards live only in ~/.claude/rules/ (no repo copy, #320)
 +-- k8s/                              # Kubernetes manifests (deployment, service, hpa, configmap, secret)
-+-- tests/                            # 142 test files (115 unit, 5 integration, 21 e2e, 1 load)
++-- tests/                            # 143 test files (115 unit, 5 integration, 22 e2e, 1 load)
 +-- docs/                             # ALL documentation, segregated by kind -- see docs/README.md for the index
 |   +-- policies/ (46)                # pipeline policy documentation. NOT a mirror of ~/.claude/policies/ -- see the note below
 |   +-- architecture/ (17)            # ADRs, pipeline/level design, flow diagrams, orchestration prompt
