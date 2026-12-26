@@ -10,6 +10,7 @@ Provides safe backup and restore functionality with:
 
 import difflib
 import json
+import logging
 import os
 import re
 import threading
@@ -23,6 +24,26 @@ from sdlc_engine.shared.errors.exceptions import BackupCreationError, IntegrityV
 from sdlc_engine.shared.logging.logger_factory import get_logger
 
 logger = get_logger(__name__)
+
+
+def _log(level: int, message: str, *args: Any, **kwargs: Any) -> None:
+    """Fill a ``%s`` message and write it to the module logger.
+
+    loguru, which :func:`get_logger` returns when it is installed, formats
+    with braces and ignores ``%s``, so the text is filled here and handed
+    over as a single argument. Braces in a path or an error stay as they are.
+
+    Args:
+        level: Level constant of the ``logging`` module.
+        message: Message with ``%s`` placeholders.
+        args: Values of the placeholders.
+        kwargs: Keyword arguments for the logger, such as ``extra``.
+    """
+    text = message % args if args else message
+    if isinstance(logger, logging.Logger):
+        logger.log(level, "%s", text, stacklevel=2, **kwargs)
+    else:
+        logger.opt(depth=1).log(logging.getLevelName(level), "{}", text, **kwargs)
 
 
 def is_safe_session_id(session_id: str) -> bool:
@@ -188,7 +209,7 @@ class BackupManager:
                     self.metadata = self._load_metadata()
                     self._rebuild_index()
             except OSError as err:
-                logger.debug("Failed checking metadata file mtime: %s", err)
+                _log(logging.DEBUG, "Failed checking metadata file mtime: %s", err)
 
     def transaction(self, file_path: str, step: str, description: str = "") -> FileTransaction:
         """Create a FileTransaction context manager for atomic modifications.
@@ -217,7 +238,8 @@ class BackupManager:
         target_path = Path(file_path)
 
         if not target_path.exists():
-            logger.warning(
+            _log(
+                logging.WARNING,
                 "File not found for backup: %s",
                 file_path,
                 extra={"file_path": str(file_path), "step": step},
@@ -259,7 +281,8 @@ class BackupManager:
                 self._index[key] = entry
                 self._save_metadata()
 
-            logger.info(
+            _log(
+                logging.INFO,
                 "Backup created successfully: %s -> %s",
                 file_path,
                 backup_file,
@@ -272,7 +295,8 @@ class BackupManager:
             return True
 
         except Exception as e:
-            logger.error(
+            _log(
+                logging.ERROR,
                 "Backup failed for %s: %s",
                 file_path,
                 e,
@@ -300,7 +324,8 @@ class BackupManager:
                 latest_backup = self._index.get(key)
 
                 if not latest_backup:
-                    logger.warning(
+                    _log(
+                        logging.WARNING,
                         "No backup found for %s in step %s",
                         file_path,
                         step,
@@ -311,7 +336,8 @@ class BackupManager:
                 backup_file = Path(latest_backup["backup_path"])
 
                 if not backup_file.exists():
-                    logger.error(
+                    _log(
+                        logging.ERROR,
                         "Backup file not found on disk: %s",
                         backup_file,
                         extra={"backup_file": str(backup_file), "file_path": str(file_path)},
@@ -334,7 +360,8 @@ class BackupManager:
                 latest_backup["restore_timestamp"] = datetime.now().isoformat()
                 self._save_metadata()
 
-            logger.info(
+            _log(
+                logging.INFO,
                 "Restored: %s from %s",
                 file_path,
                 backup_file,
@@ -343,7 +370,8 @@ class BackupManager:
             return True
 
         except Exception as e:
-            logger.error(
+            _log(
+                logging.ERROR,
                 "Restore failed for %s: %s",
                 file_path,
                 e,
@@ -373,7 +401,8 @@ class BackupManager:
             latest_backup = self._index.get(key)
 
             if not latest_backup:
-                logger.warning(
+                _log(
+                    logging.WARNING,
                     "No backup found for diff generation: %s (step: %s)",
                     file_path,
                     step,
@@ -420,7 +449,8 @@ class BackupManager:
                     except OSError:
                         pass
 
-            logger.info(
+            _log(
+                logging.INFO,
                 "Diff generated successfully: %s",
                 diff_file,
                 extra={"diff_file": str(diff_file), "file_path": str(file_path)},
@@ -428,7 +458,8 @@ class BackupManager:
             return str(diff_file)
 
         except Exception as e:
-            logger.error(
+            _log(
+                logging.ERROR,
                 "Diff generation failed for %s: %s",
                 file_path,
                 e,
@@ -450,7 +481,8 @@ class BackupManager:
         target_path = Path(file_path)
 
         if not target_path.exists():
-            logger.error(
+            _log(
+                logging.ERROR,
                 "File not found for integrity validation: %s",
                 file_path,
                 extra={"file_path": str(file_path), "step": step},
@@ -461,7 +493,8 @@ class BackupManager:
             content = target_path.read_text(encoding="utf-8-sig")
 
             if not content.strip():
-                logger.warning(
+                _log(
+                    logging.WARNING,
                     "File is empty after modification: %s",
                     file_path,
                     extra={"file_path": str(file_path), "step": step},
@@ -472,7 +505,8 @@ class BackupManager:
                 try:
                     compile(content, str(target_path), "exec")
                 except SyntaxError as e:
-                    logger.error(
+                    _log(
+                        logging.ERROR,
                         "Syntax error detected in %s: %s",
                         file_path,
                         e,
@@ -480,7 +514,8 @@ class BackupManager:
                     )
                     return False
 
-            logger.info(
+            _log(
+                logging.INFO,
                 "File integrity validation passed: %s",
                 file_path,
                 extra={"file_path": str(file_path), "step": step},
@@ -488,7 +523,8 @@ class BackupManager:
             return True
 
         except Exception as e:
-            logger.error(
+            _log(
+                logging.ERROR,
                 "File validation failed for %s: %s",
                 file_path,
                 e,
@@ -560,7 +596,7 @@ class BackupManager:
                 self._metadata_mtime = self.metadata_file.stat().st_mtime
                 return data
             except (OSError, ValueError) as exc:
-                logger.debug("Could not load backup metadata, starting fresh: %s", exc)
+                _log(logging.DEBUG, "Could not load backup metadata, starting fresh: %s", exc)
 
         self._metadata_mtime = 0.0
         return {
@@ -578,7 +614,7 @@ class BackupManager:
             os.replace(tmp_meta, self.metadata_file)
             self._metadata_mtime = self.metadata_file.stat().st_mtime
         except Exception as e:
-            logger.error("Failed to save backup metadata: %s", e, exc_info=True)
+            _log(logging.ERROR, "Failed to save backup metadata: %s", e, exc_info=True)
         finally:
             if tmp_meta.exists():
                 try:
