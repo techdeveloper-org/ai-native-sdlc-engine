@@ -300,9 +300,7 @@ Uses `gh pr comment` instead of `gh pr review --approve` to avoid branch protect
    - Provides issue numbers for PR body
 
 2. **Automatic Task Breakdown Policy (3.1)**
-   - Detects task description
-   - Identifies task types
-   - Detects tech_stack (used by smart review)
+   - Guidance only: provides no task list, task type or tech stack to the review
 
 3. **Auto Skill/Agent Selection Policy (3.5)**
    - Selects primary skill/agent
@@ -334,8 +332,6 @@ Uses `gh pr comment` instead of `gh pr review --approve` to avoid branch protect
 
 ```
 User Session
-    ↓
-Task Breakdown (3.1) → Detects tech_stack, task_description
     ↓
 Skill Selection (3.5) → Detects skills, populates flow-trace.json
     ↓

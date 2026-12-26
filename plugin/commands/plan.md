@@ -1,11 +1,12 @@
 ---
-description: Plan and decompose a task - runs pipeline Steps 0 and 1 and stops before anything is tracked or branched.
+description: Plan a task - analyses the project, assembles the orchestration prompt for the session to follow, and stops before anything is tracked or branched.
 ---
 
 # plan
 
-The plan/decompose entry point (SRS FR-17). It runs the pipeline's analysis and
-planning steps and stops: no GitHub issue, no Jira ticket, no branch, no code.
+The plan entry point (SRS FR-17). It analyses the project and assembles the
+orchestration prompt for the session to follow, then stops: no GitHub issue, no
+Jira ticket, no branch, no code. It splits the task into no sub-tasks.
 
 Ask the user for the task if they did not give one with the command.
 
@@ -53,7 +54,7 @@ project.
 ## What to report back
 
 1. The coverage lines, as printed.
-2. Where the generated plan was written, if the run reported a path.
+2. Where the orchestration prompt was written, if the run reported a path.
 3. That `implement` is the next entry point, and that it is **not** exact -
    the engine exposes no start-at-step control, so it re-enters Steps 0 and 1
    and continues past Step 4 to Step 8.

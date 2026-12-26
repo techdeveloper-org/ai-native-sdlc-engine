@@ -373,6 +373,10 @@ def _map_step1_result_to_state(
     Steps 8-14 continue to receive the correct state keys regardless of which
     orchestration path produced the data.
 
+    No task list is produced here, so step1_tasks is empty and step1_task_count
+    is a placeholder value of 1, not a count. The orchestration template path
+    does not come through this function and counts its own entries.
+
     Args:
         state: Current pipeline state (read-only reference for fallback values).
         orchestration_prompt: The prompt text produced by prompt_gen_expert_caller.

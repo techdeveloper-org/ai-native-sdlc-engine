@@ -737,7 +737,7 @@ class ParallelExecutionLifecycle:
 ```
 STEP 0: Prompt Generation (MANDATORY)
    ↓
-STEP 1: Task Breakdown (MANDATORY)
+STEP 1: Task list, if the session keeps one (the engine creates none)
    ↓
 STEP 2: Auto Plan Mode (MANDATORY)
    ↓
@@ -776,7 +776,7 @@ def integrate_parallel_execution_into_flow(tasks, prompt):
     Integrate parallel execution into existing execution flow.
 
     This runs AFTER:
-    - Task breakdown (STEP 1)
+    - A task list, if the session made one (STEP 1)
     - Model selection (STEP 4)
     - Skill/agent selection (STEP 5)
 
@@ -1396,14 +1396,13 @@ def should_use_parallel_execution(tasks):
     return False, "Mixed tasks with low speedup", estimated_speedup
 ```
 
-### Integration with Task Breakdown
+### Integration with a Task List
 
-**After STEP 1 (Task Breakdown), automatically check for parallel opportunities:**
+The engine creates no tasks (see `automatic-task-breakdown-policy.md`). If the
+session keeps its own task list, it can check that list for parallel work:
 
 ```python
-# In automatic-task-breakdown-policy.md execution
-
-# After creating all tasks
+# With a task list the session made itself
 tasks = load_all_tasks()
 
 # Check for parallel execution
@@ -1537,7 +1536,7 @@ def execute_with_retry(task, max_retries=3):
 
 ### Related Policies
 
-- **automatic-task-breakdown-policy.md** - Creates tasks for parallelization
+- **automatic-task-breakdown-policy.md** - Guidance only; the engine creates no tasks
 - **auto-skill-agent-selection-policy.md** - Selects skills/agents (can trigger temp creation)
 - **intelligent-model-selection-policy.md** - Selects model for parallel tasks
 - **task-progress-tracking-policy.md** - Tracks progress of parallel tasks

@@ -213,7 +213,7 @@ User: "Create auth-service, user-service, and product-service"
 ```
 
 **What Happens:**
-1. Task breakdown creates 3 independent tasks
+1. You split the work into 3 independent tasks
 2. Parallel detector: "3 tasks, no dependencies → Parallel!"
 3. All 3 services created simultaneously
 4. Results merged
@@ -229,7 +229,7 @@ User: "Run tests in all microservices"
 ```
 
 **What Happens:**
-1. Task breakdown creates 1 task per service (5 services = 5 tasks)
+1. You split the work into 1 task per service (5 services = 5 tasks)
 2. Parallel detector: "5 tasks, no dependencies → Parallel!"
 3. All tests run simultaneously
 4. Results aggregated: "147 tests, 147 passed, 0 failed, 100% pass rate"
@@ -245,7 +245,7 @@ User: "Migrate all REST APIs to GraphQL"
 ```
 
 **What Happens:**
-1. Task breakdown creates migration tasks
+1. You split the work into migration tasks
 2. Skill detector: "Need 'graphql-migration-expert' skill → Not found"
 3. Auto-create temporary skill with GraphQL expertise
 4. Use skill for all migration tasks (in parallel)
@@ -261,7 +261,7 @@ User: "Push changes to all microservice repos"
 ```
 
 **What Happens:**
-1. Task breakdown creates 1 push task per repo (4 repos = 4 tasks)
+1. You split the work into 1 push task per repo (4 repos = 4 tasks)
 2. Parallel detector: "4 tasks, independent repos → Parallel!"
 3. All pushes happen simultaneously
 4. Total time: ~3 seconds (vs 12 seconds)
@@ -393,7 +393,7 @@ cat ~/.claude/memory/config/parallel-execution-config.json | grep merge_strategi
 - `~/.claude/memory/docs/parallel-execution-summary.md` - Implementation summary
 
 **Related Policies:**
-- `automatic-task-breakdown-policy.md` - Creates tasks for parallelization
+- `automatic-task-breakdown-policy.md` - Guidance only; the engine creates no tasks
 - `auto-skill-agent-selection-policy.md` - Selects skills/agents
 - `task-progress-tracking-policy.md` - Tracks parallel task progress
 

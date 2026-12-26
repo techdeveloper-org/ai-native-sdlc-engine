@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.18] - 2026-12-26
+
+### Fixed
+- The automatic-task-breakdown policy and README now say what happens: guidance, not enforced. The engine creates and tracks no tasks and writes no `task.md` or `task-breakdown.json`; tasks in a caller-supplied orchestration template become the GitHub issue checklist (#413).
+- The issue checklist shows each template task by its description, name, title or id, skips entries with none, and says how many are not shown after the first 10. It used to show only the id or an empty box, and cut the list silently (#413).
+- The `plan` command says it analyses the project and assembles the orchestration prompt; it decomposes nothing. Its coverage phase label is `plan` (#413).
+- `task_auto_analyzer.py` says it has no caller. `step1_task_count` is documented as a placeholder of 1 when no template supplies tasks; its value is unchanged (#413).
+- The parallel execution and PR review documents no longer say this policy produces tasks (#413).
+- The README stage matrix, the policy execution flow document and the CLAUDE.md pipeline heading no longer say Step 1 writes subtasks, runs a tracker script or decomposes and executes TODOs. The flow document also no longer says a hook checks that tasks were created or counts them, and marks its PostToolUse list as history, like the PreToolUse list (#413).
+
+---
+
 ## [2.7.17] - 2026-12-26
 
 ### Fixed

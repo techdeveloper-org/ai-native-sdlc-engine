@@ -3,7 +3,7 @@
 > **The Universal, Model-Agnostic Zero-Debt SDLC Automation Framework**
 > *Automate the entire software engineering lifecycle — from task planning to merged PR — with continuous technical debt auto-remediation across any AI model, IDE, terminal, or CI/CD pipeline.*
 
-**Version:** 2.7.17 | **Last Updated:** 2026-12-26
+**Version:** 2.7.18 | **Last Updated:** 2026-12-26
 
 [![Version](https://img.shields.io/badge/Version-2.1.1-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-green)](https://python.org)
@@ -167,7 +167,7 @@ The table below provides a high-level summary of the 11 execution stages, their 
 | **Stage 0 (Level 0)** | Pre-Flight Sanitization | Policies 1–4, 6 (Path, UTF-8, Unicode, Recovery, Context) | Clean workspace; backslash drive paths and `.py` UTF-8/BOM findings cleared or reported. Policy 6 is advice only and runs in Level 1. |
 | **Stage 1 (Level 1)** | Context & State Sync | Policies 5, 7–9 (History Count, Session, Budget, Context) | Session ID resolved. Policy 8 is guidance only: no spend cap. Policy 9 is report only. |
 | **Stage 2 (Level 2, Step 0)** | AST CallGraph Pre-Analysis | Policies 10–14 (CallGraph, CodeGraph, Patterns, Scripts, routing reference) | Callers of the files the task names reported with a low, medium or high risk. Circular dependencies are not detected. |
-| **Stage 3 (Level 2, Step 1)** | Planning & Model Routing | Policies 15–20 (Plan Mode, Breakdown, Models, Anti-Hallucination, Consultation, Prompt) | Plan approval is advisory, not enforced (policy 15). Atomic subtasks in `task.md`, zero hallucinated APIs. |
+| **Stage 3 (Level 2, Step 1)** | Planning & Model Routing | Policies 15–20 (Plan Mode, Breakdown, Models, Anti-Hallucination, Consultation, Prompt) | Plan approval is advisory, not enforced (policy 15). The engine creates no tasks (policy 16). Zero hallucinated APIs. |
 | **Stage 4 (Level 2, Steps 2-3)** | Workspace & Issue Lifecycle | Policies 21–25 (GitHub Issue, MCP, File Sandboxing, Progress, Failure KB) | **BLOCKING**: GitHub Issue `#N` linked, MCP servers verified, protected files locked. |
 | **Stage 5 (Level 2, Step 4)** | Implementation & DB Evolution | Policies 26–32 (Clean Arch, Tool Opt, Parallel, Docstrings, Standards, DB, Error Recovery) | Clean Architecture/SRP, Level 2.2 Docstrings, zero inline narration, expand-contract DB. |
 | **Stage 6 (Level 2, Step 4b)** | Triad Test Generation | Policies 33–34 (Test Case Policy, Test Generation) | **BLOCKING**: Positive, Negative, and Edge-Case parameterized test suites passing. |
@@ -229,7 +229,7 @@ The following sections explain the exact chronological execution order across ea
 | Step # | Policy Specification | Execution Class | Enforced Rule & Invariant | Downstream Output / Handoff |
 |:---:|:---|:---:|:---|:---|
 | **15** | [`policies/task-phase-enforcement-policy.md`](policies/task-phase-enforcement-policy.md) | Guidance (not enforced) | Break work into tasks and phases. The engine blocks no write, edit or commit and has no plan approval step; use Claude Code's own plan mode if you want one. | None |
-| **16** | [`policies/automatic-task-breakdown-policy.md`](policies/automatic-task-breakdown-policy.md) | Transformative | Deconstructs incoming objectives into sequential, atomic sub-phases with verifiable acceptance criteria. | `task.md` / `task-breakdown.json` |
+| **16** | [`policies/automatic-task-breakdown-policy.md`](policies/automatic-task-breakdown-policy.md) | Guidance (not enforced) | The engine creates and tracks no tasks. Tasks in a caller-supplied orchestration template become the GitHub issue checklist. | None |
 | **17** | [`policies/intelligent-model-selection-policy.md`](policies/intelligent-model-selection-policy.md) | Optimization | Routes subtasks to the optimal model tier: Haiku/Flash (fast parsing), Sonnet (coding), Opus (architecture). | Model-to-subtask mapping |
 | **18** | [`policies/anti-hallucination-enforcement.md`](policies/anti-hallucination-enforcement.md) | Blocking Guard | Verifies that all referenced packages, classes, and APIs exist in the repository AST or declared dependencies. | AST grounding verification |
 | **19** | [`policies/proactive-consultation-policy.md`](policies/proactive-consultation-policy.md) | Decision Matrix | Scores ambiguity [1–10]: applies conservative defaults for Low [1–3], consults rules for Med [4–7], escalates High [8–10]. | Risk resolution ledger |
@@ -391,7 +391,7 @@ python scripts/cli.py run "Fix authentication timeout bug in token validator"
 python scripts/3-level-flow.py --invoked-by=run-pipeline \
   --message="Implement tenant isolation middleware"
 
-# 3. Plan & Decompose only (read-only planning: no issue, branch, commit or project file
+# 3. Plan only (read-only planning: no issue, branch, commit or project file
 #    change, with or without --dry-run; session logs still go under your home directory)
 #    With other commands --dry-run does NOT stop Level 0 auto-fix from rewriting files.
 python scripts/3-level-flow.py --invoked-by=plan \
@@ -449,7 +449,7 @@ If using the Claude Code CLI, install the plugin package for native slash comman
 /plugin install ai-native-sdlc-engine@techdeveloper-org
 
 # Available slash commands:
-/ai-native-sdlc-engine:plan          # Steps 0-1  — Analyse and decompose, change nothing
+/ai-native-sdlc-engine:plan          # Steps 0-1  — Analyse and assemble the prompt, change nothing
 /ai-native-sdlc-engine:implement     # Steps 2-4  — Issue, branch, code
 /ai-native-sdlc-engine:review        # Steps 5-6  — PR, automated review, close issue
 /ai-native-sdlc-engine:document      # Step 7     — Docs and 13 UML diagrams
@@ -495,7 +495,7 @@ The engine operates under **47 autonomous governance policies** housed in [`poli
 | Policy & Specification | Core Behavioral Rule | Practical Real-World Example |
 |---|---|---|
 | [`policies/cost-and-token-budget-policy.md`](policies/cost-and-token-budget-policy.md) | Guidance, not enforced: no spend cap, turn cap or cost-based model routing. Records what the auto-fixer and LLM providers actually do. | With `LLM_PROVIDER=auto` and an API key configured, paid APIs are used with no cap. `LLM_PROVIDER=claude_cli` alone does not prevent that: unset `ANTHROPIC_API_KEY` too, or the `claude` CLI bills it. |
-| [`policies/automatic-task-breakdown-policy.md`](policies/automatic-task-breakdown-policy.md) | Mandates structured task decomposition into numbered sub-tasks with status tracking. | A request like "build payment webhook" is decomposed into 4 discrete tasks (DTO validation, HMAC verification, DB persistence, audit event) before any coding starts. |
+| [`policies/automatic-task-breakdown-policy.md`](policies/automatic-task-breakdown-policy.md) | Guidance, not enforced: the session may track tasks with Claude Code's own task tools; the engine creates none. Caller-supplied template tasks become the issue checklist. | A request like "build payment webhook" gets no task list from the engine. A template that lists four tasks gets those four as checkboxes in the GitHub issue. |
 | [`policies/task-phase-enforcement-policy.md`](policies/task-phase-enforcement-policy.md) | Advisory task and phase breakdown. The pipeline does not block on a failed step. | If "Step 4: Implementation" fails, Step 5 still runs and may merge; a warning is added to the review issues and the summary. The quality gate runs after the PR and merge step and runs no tests or compile. A separate pre-merge check can refuse the auto merge; it currently refuses it for every detected Python, Java, Node.js, Go or Rust project ([#412](https://github.com/techdeveloper-org/ai-native-sdlc-engine/issues/412)). |
 | [`policies/task-progress-tracking-policy.md`](policies/task-progress-tracking-policy.md) | Mandates real-time tracking of tasks and status updates in `task.md`. | Updates `task.md` with checkboxes `[x]` as each sub-task finishes, giving developers live visibility into execution progress. |
 | [`policies/prompt-generation-policy.md`](policies/prompt-generation-policy.md) | Enforces strict prompt composition, role constraints, and context isolation. | Packages task instructions with exact file paths, constraints, and acceptance criteria while excluding noisy conversational chat history. |
