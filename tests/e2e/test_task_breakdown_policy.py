@@ -191,7 +191,7 @@ def test_only_empty_tasks_give_no_checklist(tmp_path: Path) -> None:
 
 
 def test_documents_and_the_plan_command_promise_no_breakdown() -> None:
-    """Policy, README, plan command and related policies claim no task creation."""
+    """Policy, README, plan command and related documents claim no task creation."""
     read = {
         name: (_ROOT / name).read_text(encoding="utf-8")
         for name in (
@@ -210,6 +210,13 @@ def test_documents_and_the_plan_command_promise_no_breakdown() -> None:
     assert len(rows) == 2
     assert all("not enforced" in row for row in rows)
     assert not any("acceptance criteria" in row or "task.md" in row for row in rows)
+    stage = [line for line in read["README.md"].splitlines() if line.startswith("| **Stage 3 (Level 2, Step 1)**")]
+    assert len(stage) == 1
+    assert "task.md" not in stage[0] and "subtasks" not in stage[0]
+    flow = (_ROOT / "docs" / "architecture" / "policies-and-scripts-execution-flow.md").read_text(encoding="utf-8")
+    assert "Step 1: Task Breakdown (guidance only, nothing runs)" in flow
+    assert "task-auto-tracker" not in flow
+    assert "TODO Decomposition -> Execution" not in (_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     assert "decompose" not in read["plugin/commands/plan.md"].lower()
     assert "Analyse and decompose" not in read["README.md"]
     assert "Creates tasks for parallelization" not in read["policies/parallel-execution-policy.md"]

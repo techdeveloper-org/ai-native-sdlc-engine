@@ -177,7 +177,6 @@ Failure Prevention:
 
    🔴 LEVEL 3 (EXECUTION):
    Step 0: prompt-generator.py → Structured prompt
-   Step 1: task-auto-tracker.py → Task breakdown
    Step 2: auto-plan-mode-suggester.py → Plan mode decision
    Step 4: intelligent-model-selector.py → Choose model
    Step 5: auto-skill-agent-selector.py → Choose skill

@@ -54,7 +54,7 @@ Level 2: SDLC Execution Core (9 active steps: Steps 0-8)
     |           --orchestration-template given? -> skip Step 0 and Step 1, go to Step 2
     |           Normal path -> continue to Step 1 with call graph data already in state
     |
-    |-- Step 1: Task Orchestration & Planning -- PromptGen -> TODO Decomposition -> Execution   [v1.20.0]
+    |-- Step 1: Task Orchestration & Planning -- PromptGen -> Emit   [v1.20.0]
     |   |
     |   |  WHAT CHANGED (v1.12 -> v1.13 -> v1.14, using THAT era's step numbers):
     |   |  v1.12: Steps 0-7 = 6 separate LLM calls (~75s planning)

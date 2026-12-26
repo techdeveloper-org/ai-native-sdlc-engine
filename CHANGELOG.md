@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The `plan` command says it analyses the project and assembles the orchestration prompt; it decomposes nothing. Its coverage phase label is `plan` (#413).
 - `task_auto_analyzer.py` says it has no caller. `step1_task_count` is documented as a placeholder of 1 when no template supplies tasks; its value is unchanged (#413).
 - The parallel execution and PR review documents no longer say this policy produces tasks (#413).
+- The README stage matrix, the policy execution flow document and the CLAUDE.md pipeline heading no longer say Step 1 writes subtasks, runs a tracker script or decomposes and executes TODOs (#413).
 
 ---
 
