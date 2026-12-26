@@ -74,12 +74,13 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 """
 
 
-def _run(tmp_path: Path, reply: str) -> tuple:
+def _run(tmp_path: Path, reply: str, *flags: str) -> tuple:
     """Run Steps 0-8 on a throwaway repository with no remote.
 
     Args:
         tmp_path: Temporary directory holding home, library and project.
         reply: Model reply for Step 4; empty makes Step 4 fail.
+        flags: Extra command line flags for the entry point.
 
     Returns:
         tuple: What the launcher recorded, and the final summary text.
@@ -115,6 +116,7 @@ def _run(tmp_path: Path, reply: str) -> tuple:
         "--invoked-by=run-pipeline",
         "--message=add an audit export",
         f"--project={project}",
+        *flags,
     ]
     done = subprocess.run(
         argv,
@@ -150,6 +152,16 @@ def test_a_successful_step_4_is_not_warned_about(tmp_path: Path) -> None:
 
     assert seen["step4"] != "ERROR"
     assert seen["auto_merge"] == [True]
+    assert not any(issue.startswith(_FAILED) for issue in seen["issues"] or [])
+    assert "Step 4 (implementation) failed" not in summary
+
+
+def test_a_dry_run_that_skips_step_4_is_not_called_a_failure(tmp_path: Path) -> None:
+    """A full mode dry run skips Steps 4 and 5, so neither review nor summary reports a failure."""
+    seen, summary = _run(tmp_path, "", "--dry-run")
+
+    assert seen["step4"] == "DRY_RUN_SKIPPED"
+    assert seen["auto_merge"] == []
     assert not any(issue.startswith(_FAILED) for issue in seen["issues"] or [])
     assert "Step 4 (implementation) failed" not in summary
 

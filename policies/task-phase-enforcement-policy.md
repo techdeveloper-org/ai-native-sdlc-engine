@@ -19,6 +19,7 @@ step or a merge because of this policy.
   (`STEP11_AUTO_MERGE`, on by default).
 - When Step 4 failed, Step 5 adds a warning to `step5_review_issues` and Step 8
   adds one to the final summary. Routing and merge behaviour do not change.
+  A dry run skips Step 4, which is not a failure, so it adds no warning.
 - The quality gate runs after the pull request and merge call. It does not run
   the project's tests or compile it.
 

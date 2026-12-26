@@ -514,7 +514,8 @@ def step5_pull_request_node(state: FlowState) -> Dict[str, Any]:
         result["step5_review_issues"] = [*result.get("step5_review_issues", []), warning]
         logger.warning("[v2] Step 5 {}", warning)
 
-    if "ERROR" in (state.get("step4_status"), state.get("step4_implementation_status")):
+    skipped = state.get("step4_status") == "DRY_RUN_SKIPPED"
+    if not skipped and "ERROR" in (state.get("step4_status"), state.get("step4_implementation_status")):
         warning = (
             "WARNING: Step 4 (implementation) failed; Step 5 ran anyway, "
             "and its review and quality gate results do not reflect that failure"

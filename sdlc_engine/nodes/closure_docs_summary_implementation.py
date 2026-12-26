@@ -311,7 +311,10 @@ def step8_final_summary_generation(state: FlowState) -> Dict[str, Any]:
         pr_merged = state.get("step5_merged", False)
         modified_files = state.get("step4_modified_files", [])
         plan_used = state.get("step1_plan_required", False)
-        step4_failed = "ERROR" in (state.get("step4_status"), state.get("step4_implementation_status"))
+        step4_failed = state.get("step4_status") != "DRY_RUN_SKIPPED" and "ERROR" in (
+            state.get("step4_status"),
+            state.get("step4_implementation_status"),
+        )
 
         summary = {
             "task_type": task_type,
