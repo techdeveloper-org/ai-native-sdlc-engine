@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.7.19] - 2026-12-26
+
+### Fixed
+- The Level 0 backup, diff, restore and integrity log lines show the real paths instead of literal `%s` when loguru is installed. One backup, diff and restore cycle went from 3 lines with `%s` to 0 (#415).
+
 ## [2.7.17] - 2026-12-26
 
 ### Fixed
