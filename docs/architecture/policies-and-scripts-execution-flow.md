@@ -190,9 +190,9 @@ Failure Prevention:
         ↓
 5. Claude Code executes work with FULL CONTEXT
         ↓
-6. HOOKS enforce during execution:
-   PreToolUse:  Verify task, optimize tools, block if needed
-   PostToolUse: Track progress, auto-commit, post-merge automation
+6. HOOKS (only Stop is registered):
+   PreToolUse:  not registered, nothing is checked or blocked
+   PostToolUse: not registered, nothing is tracked
    Stop:        Save session, voice notification
 ```
 
@@ -327,6 +327,9 @@ WHEN session ends:
 ```
 
 ### **session-progress.json (Current session state):**
+
+The task counts below came from the PostToolUse hook, which is not registered.
+
 ```json
 {
   "session_id": "SESSION-...",
@@ -352,7 +355,6 @@ Claude: Writes code
 - Doesn't match existing patterns
 - Violates some standards
 - Uses inefficient tools
-- Task not tracked
 - Not committed
 - Session lost
 ```
@@ -371,16 +373,11 @@ Claude: Writes code
 
 3. Execute with full context (Level 3)
    Step 0: Generate prompt with context
-   Step 1: Break into tasks (Route + Handler + Tests)
+   Step 1: Assemble the orchestration prompt (no tasks are created)
    Step 2: Complexity=3, no plan mode needed
    Step 4: Choose Sonnet (medium complexity)
    Step 5: Select python-backend-engineer skill
    Step 6: Optimize Read (use offset/limit)
-   ↓
-   PreToolUse Hook:
-   ✓ Check TaskCreate called (Step 1)
-   ✓ Verify skill available
-   ✓ Optimize tools
    ↓
    Write code:
    - Matches Flask pattern
@@ -388,17 +385,11 @@ Claude: Writes code
    - Uses type hints
    - Has docstrings
    ↓
-   PostToolUse Hook:
-   ✓ Track progress (1 task completed)
-   ✓ Auto-commit: "feat: Add /users endpoint"
-   ✓ Version bump: "1.0.0" → "1.1.0"
-   ✓ Update README + SRS
-   ↓
    Stop Hook:
    ✓ Save session
-   ✓ Voice: "Session saved: 3 tasks, 5 commits"
+   ✓ Voice: "Session saved"
 
-RESULT: Production-ready code + committed + versioned + documented!
+RESULT: code that follows the project's patterns and standards.
 ```
 
 ---
@@ -421,7 +412,7 @@ LEVEL 2 (STANDARDS):
 
 LEVEL 3 (EXECUTION):
   ├─ Step 0 (Prompt): 1 script + policy ✅
-  ├─ Step 1 (Task): 2 scripts + policy ✅
+  ├─ Step 1 (Task): policy only, guidance, not enforced
   ├─ Step 2 (Plan): 1 script + policy ✅
   ├─ Step 4 (Model): 3 scripts + policy ✅
   ├─ Step 5 (Skill): 6 scripts + policy ✅

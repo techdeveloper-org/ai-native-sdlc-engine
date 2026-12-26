@@ -216,6 +216,9 @@ def test_documents_and_the_plan_command_promise_no_breakdown() -> None:
     flow = (_ROOT / "docs" / "architecture" / "policies-and-scripts-execution-flow.md").read_text(encoding="utf-8")
     assert "Step 1: Task Breakdown (guidance only, nothing runs)" in flow
     assert "task-auto-tracker" not in flow
+    stale = ("Break into tasks", "Check TaskCreate called (Step 1)", "Verify task,", "task completed")
+    stale += ("Task not tracked", "3 tasks, 5 commits", "Step 1 (Task): 2 scripts")
+    assert [claim for claim in stale if claim in flow] == []
     assert "TODO Decomposition -> Execution" not in (_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     assert "decompose" not in read["plugin/commands/plan.md"].lower()
     assert "Analyse and decompose" not in read["README.md"]
